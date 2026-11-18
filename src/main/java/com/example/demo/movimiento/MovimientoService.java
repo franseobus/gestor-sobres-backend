@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -363,6 +364,7 @@ public class MovimientoService {
                     "No se pueden editar directamente los movimientos generados por recurrencias.");
         }
 
+        Sobre sobreOriginal = movimiento.getSobre();
         Sobre nuevoSobre = obtenerSobreOpcional(request.sobreId(), usuarioId);
 
         Movimiento compensacionTemporal =
@@ -421,9 +423,48 @@ public class MovimientoService {
         }
 
         entityManager.flush();
+        validarSaldosTrasEdicion(usuarioId, movimiento, sobreOriginal);
         entityManager.refresh(movimiento);
 
         return convertirAResponse(movimiento);
+    }
+
+    private void validarSaldosTrasEdicion(
+            Long usuarioId, Movimiento movimiento, Sobre sobreOriginal) {
+
+        var saldos = movimientoPresupuestoService.consultarSaldos(usuarioId);
+        if (saldos.sinAsignar().signum() < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No se puede editar el movimiento porque el dinero sin asignar quedaría en negativo.");
+        }
+
+        Set<Long> sobresAfectados = new LinkedHashSet<>();
+        if (sobreOriginal != null) {
+            sobresAfectados.add(sobreOriginal.getId());
+        }
+        if (movimiento.getSobre() != null) {
+            sobresAfectados.add(movimiento.getSobre().getId());
+        }
+
+        // Las compensaciones y coberturas quedan vinculadas al movimiento editado.
+        for (var operacion : movimientoPresupuestoService.consultarOperacionesPorMovimiento(
+                usuarioId, movimiento)) {
+            sobresAfectados.add(operacion.getSobre().getId());
+        }
+
+        for (Long sobreId : sobresAfectados) {
+            BigDecimal saldoSobre = saldos.saldosSobres().get(sobreId);
+            if (saldoSobre == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sobre no encontrado");
+            }
+            if (saldoSobre.signum() < 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "No se puede editar el movimiento porque el saldo del sobre "
+                                + sobreId + " quedaría en negativo.");
+            }
+        }
     }
 
     private Movimiento crearMovimientoCompensacionTemporal(

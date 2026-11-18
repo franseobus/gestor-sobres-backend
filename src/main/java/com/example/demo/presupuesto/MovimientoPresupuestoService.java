@@ -463,6 +463,11 @@ public class MovimientoPresupuestoService {
 
   @Transactional(readOnly = true)
   public BigDecimal consultarSaldoSinAsignar(Long usuarioId) {
+    return consultarSaldos(usuarioId).sinAsignar();
+  }
+
+  @Transactional(readOnly = true)
+  public SaldosPresupuesto consultarSaldos(Long usuarioId) {
 
     obtenerUsuario(usuarioId);
 
@@ -472,16 +477,18 @@ public class MovimientoPresupuestoService {
             TipoMovimiento.INGRESO,
             TipoMovimiento.GASTO);
 
-    List<Sobre> sobres =
-        sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId);
+    Map<Long, BigDecimal> saldosSobres = new LinkedHashMap<>();
+    BigDecimal totalSaldosSobres = BigDecimal.ZERO;
+    for (Sobre sobre : sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId)) {
+      BigDecimal saldoSobre = consultarSaldoSobre(usuarioId, sobre.getId());
+      saldosSobres.put(sobre.getId(), saldoSobre);
+      totalSaldosSobres = totalSaldosSobres.add(saldoSobre);
+    }
 
-    BigDecimal totalSaldosSobres =
-        sobres.stream()
-            .map(sobre -> consultarSaldoSobre(usuarioId, sobre.getId()))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-    return saldoReal.subtract(totalSaldosSobres);
+    return new SaldosPresupuesto(saldoReal.subtract(totalSaldosSobres), Map.copyOf(saldosSobres));
   }
+
+  public record SaldosPresupuesto(BigDecimal sinAsignar, Map<Long, BigDecimal> saldosSobres) {}
 
   @Transactional(readOnly = true)
   public Page<MovimientoHistorialResponse> consultarHistorialSobre(
