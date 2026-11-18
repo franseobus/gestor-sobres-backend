@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -73,6 +74,17 @@ public class SobreController {
     SobreResponse respuesta = sobreService.actualizarSobre(usuarioId, id, request);
 
     return ResponseEntity.ok(respuesta);
+  }
+
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> desactivarSobre(
+      @AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+
+    Long usuarioId = obtenerUsuarioId(jwt);
+
+    sobreService.desactivarSobre(usuarioId, id);
+
+    return ResponseEntity.noContent().build();
   }
 
   private Long obtenerUsuarioId(Jwt jwt) {
