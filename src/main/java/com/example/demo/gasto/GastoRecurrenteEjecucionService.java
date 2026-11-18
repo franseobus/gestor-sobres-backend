@@ -9,7 +9,12 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
 public class GastoRecurrenteEjecucionService {
@@ -21,24 +26,40 @@ public class GastoRecurrenteEjecucionService {
     private final GastoRecurrenteEjecucionRepository ejecucionRepository;
     private final GastoRecurrenteEjecucionIntentoService intentoService;
     private final GastoRecurrenteEjecucionFalloService falloService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final TransactionTemplate transaccion;
 
     public GastoRecurrenteEjecucionService(
             GastoRepository gastoRepository,
             GastoRecurrenteEjecucionRepository ejecucionRepository,
             GastoRecurrenteEjecucionIntentoService intentoService,
-            GastoRecurrenteEjecucionFalloService falloService) {
+            GastoRecurrenteEjecucionFalloService falloService,
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            PlatformTransactionManager gestorTransacciones) {
 
         this.gastoRepository = gastoRepository;
         this.ejecucionRepository = ejecucionRepository;
         this.intentoService = intentoService;
         this.falloService = falloService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
+        this.transaccion = new TransactionTemplate(gestorTransacciones);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public int generarObligaciones(LocalDate fechaActual) {
+        int obligacionesCreadas = 0;
+        for (Long usuarioId : gastoRepository.buscarUsuariosConGastosActivos()) {
+            obligacionesCreadas += transaccion.execute(
+                    estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+        }
+        return obligacionesCreadas;
+    }
 
+    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
+
+        bloqueoFinanciero.bloquear(usuarioId);
         List<GastoRecurrente> gastos =
-                gastoRepository.buscarTodosLosGastosActivosOrdenados();
+                gastoRepository.buscarGastosActivosOrdenados(usuarioId);
 
         int obligacionesCreadas = 0;
 
@@ -103,6 +124,8 @@ public class GastoRecurrenteEjecucionService {
         return obligacionesCreadas;
     }
 
+    // Cada intento termina su transacción antes de registrar el fallo en otra.
+    @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(LocalDate fechaActual) {
 
         List<GastoRecurrenteEjecucion> pendientes =

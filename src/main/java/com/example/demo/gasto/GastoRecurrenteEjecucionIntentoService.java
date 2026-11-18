@@ -13,6 +13,9 @@ import com.example.demo.movimiento.MovimientoRepository;
 import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
+
+import jakarta.persistence.EntityManager;
 
 @Service
 public class GastoRecurrenteEjecucionIntentoService {
@@ -22,25 +25,37 @@ public class GastoRecurrenteEjecucionIntentoService {
     private final MovimientoService movimientoService;
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
     private final NotificacionService notificacionService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final EntityManager entityManager;
 
     public GastoRecurrenteEjecucionIntentoService(
             GastoRecurrenteEjecucionRepository ejecucionRepository,
             MovimientoRepository movimientoRepository,
             MovimientoService movimientoService,
             GastoRecurrenteEjecucionIntentoRepository intentoRepository,
-            NotificacionService notificacionService) {
+            NotificacionService notificacionService,
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            EntityManager entityManager) {
 
         this.ejecucionRepository = ejecucionRepository;
         this.movimientoRepository = movimientoRepository;
         this.movimientoService = movimientoService;
         this.intentoRepository = intentoRepository;
         this.notificacionService = notificacionService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
+        this.entityManager = entityManager;
     }
 
     @Transactional
     public boolean intentarEjecutar(
             Long ejecucionId,
             LocalDate fechaEjecucion) {
+
+        Optional<Long> usuarioId = ejecucionRepository.buscarUsuarioId(ejecucionId);
+        if (usuarioId.isEmpty()) {
+            return false;
+        }
+        bloqueoFinanciero.bloquear(usuarioId.get());
 
         Optional<GastoRecurrenteEjecucion> resultado =
                 ejecucionRepository.buscarPorIdConBloqueo(ejecucionId);
@@ -50,6 +65,8 @@ public class GastoRecurrenteEjecucionIntentoService {
         }
 
         GastoRecurrenteEjecucion ejecucion = resultado.get();
+        // La consulta con bloqueo puede devolver una instancia ya gestionada por JPA.
+        entityManager.refresh(ejecucion);
 
         if (ejecucion.getEstado()
                 != EstadoGastoRecurrenteEjecucion.PENDIENTE) {
@@ -64,6 +81,9 @@ public class GastoRecurrenteEjecucionIntentoService {
         LocalDateTime ahora = LocalDateTime.now();
 
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
+        if (ejecucion.getSobre() != null) {
+            entityManager.refresh(ejecucion.getSobre());
+        }
 
         movimientoService.registrarEjecucionGastoRecurrente(
                 ejecucion,

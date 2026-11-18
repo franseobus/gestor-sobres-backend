@@ -19,13 +19,19 @@ public interface IngresoRepository extends JpaRepository<IngresoRecurrente, Long
 
     Optional<IngresoRecurrente> findByIdAndUsuario_Id(Long id, Long usuarioId);
 
+    @Query("SELECT i.usuario.id FROM IngresoRecurrente i WHERE i.id = :id")
+    Optional<Long> buscarUsuarioId(@Param("id") Long id);
+
+    @Query("SELECT DISTINCT i.usuario.id FROM IngresoRecurrente i WHERE i.activo = true ORDER BY i.usuario.id")
+    List<Long> buscarUsuariosConIngresosActivos();
+
     @Query("""
         SELECT i
         FROM IngresoRecurrente i
-        WHERE i.activo = true
+        WHERE i.activo = true AND i.usuario.id = :usuarioId
         ORDER BY i.fechaCreacion ASC, i.id ASC
         """)
-    List<IngresoRecurrente> buscarTodosLosIngresosActivosOrdenados();
+    List<IngresoRecurrente> buscarIngresosActivosOrdenados(@Param("usuarioId") Long usuarioId);
 
     @Query("""
         SELECT COALESCE(SUM(i.importe), 0)

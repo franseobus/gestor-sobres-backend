@@ -14,8 +14,8 @@ import com.example.demo.gasto.dto.GastoResponse;
 import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
-import com.example.demo.usuario.UsuarioRepository;
 
 import jakarta.persistence.EntityManager;
 
@@ -23,20 +23,20 @@ import jakarta.persistence.EntityManager;
 public class GastoService {
 
     private final GastoRepository gastoRepository;
-    private final UsuarioRepository usuarioRepository;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final SobreRepository sobreRepository;
     private final EntityManager entityManager;
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
 
     public GastoService(
             GastoRepository gastoRepository,
-            UsuarioRepository usuarioRepository,
+            BloqueoFinancieroUsuario bloqueoFinanciero,
             EntityManager entityManager,
             SobreRepository sobreRepository,
             GastoRecurrenteEjecucionIntentoRepository intentoRepository) {
 
         this.gastoRepository = gastoRepository;
-        this.usuarioRepository = usuarioRepository;
+        this.bloqueoFinanciero = bloqueoFinanciero;
         this.entityManager = entityManager;
         this.sobreRepository = sobreRepository;
         this.intentoRepository = intentoRepository;
@@ -71,7 +71,7 @@ public class GastoService {
     @Transactional
     public GastoResponse crearGasto(Long usuarioId, GastoRequest request) {
 
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+        Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
@@ -107,6 +107,7 @@ public class GastoService {
             Long gastoId,
             GastoRequest request) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         GastoRecurrente gasto = gastoRepository
                 .findByIdAndUsuario_IdAndActivoTrue(gastoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -147,6 +148,7 @@ public class GastoService {
     @Transactional
     public GastoResponse desactivarGasto(Long usuarioId, Long gastoId) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         GastoRecurrente gasto = gastoRepository
                 .findByIdAndUsuario_IdAndActivoTrue(gastoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(

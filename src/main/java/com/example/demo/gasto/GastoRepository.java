@@ -5,10 +5,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-
-import jakarta.persistence.LockModeType;
+import org.springframework.data.repository.query.Param;
 
 public interface GastoRepository extends JpaRepository<GastoRecurrente, Long> {
 
@@ -29,16 +27,18 @@ public interface GastoRepository extends JpaRepository<GastoRecurrente, Long> {
     Optional<GastoRecurrente>
             findByIdAndUsuario_IdAndActivoTrue(Long id, Long usuarioId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT DISTINCT g.usuario.id FROM GastoRecurrente g WHERE g.activo = true ORDER BY g.usuario.id")
+    List<Long> buscarUsuariosConGastosActivos();
+
     @Query("""
             SELECT g
             FROM GastoRecurrente g
             JOIN FETCH g.sobre s
-            WHERE g.activo = true
+            WHERE g.activo = true AND g.usuario.id = :usuarioId
             ORDER BY s.prioridad ASC,
                      g.fechaCreacion ASC,
                      g.importe DESC,
                      g.id ASC
             """)
-    List<GastoRecurrente> buscarTodosLosGastosActivosOrdenados();
+    List<GastoRecurrente> buscarGastosActivosOrdenados(@Param("usuarioId") Long usuarioId);
 }

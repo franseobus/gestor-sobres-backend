@@ -46,6 +46,9 @@ public interface GastoRecurrenteEjecucionRepository
             @Param("estado") EstadoGastoRecurrenteEjecucion estado,
             @Param("fecha") LocalDate fecha);
 
+    @Query("SELECT e.gastoRecurrente.usuario.id FROM GastoRecurrenteEjecucion e WHERE e.id = :id")
+    Optional<Long> buscarUsuarioId(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT e

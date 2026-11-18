@@ -9,7 +9,14 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
+
+import jakarta.persistence.EntityManager;
 
 @Service
 public class IngresoRecurrenteEjecucionService {
@@ -21,17 +28,26 @@ public class IngresoRecurrenteEjecucionService {
     private final IngresoRecurrenteEjecucionRepository ejecucionRepository;
     private final IngresoRecurrenteEjecucionIntentoService intentoService;
     private final IngresoRecurrenteEjecucionFalloService falloService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final EntityManager entityManager;
+    private final TransactionTemplate transaccion;
 
     public IngresoRecurrenteEjecucionService(
             IngresoRepository ingresoRepository,
             IngresoRecurrenteEjecucionRepository ejecucionRepository,
             IngresoRecurrenteEjecucionIntentoService intentoService,
-            IngresoRecurrenteEjecucionFalloService falloService) {
+            IngresoRecurrenteEjecucionFalloService falloService,
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            EntityManager entityManager,
+            PlatformTransactionManager gestorTransacciones) {
 
         this.ingresoRepository = ingresoRepository;
         this.ejecucionRepository = ejecucionRepository;
         this.intentoService = intentoService;
         this.falloService = falloService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
+        this.entityManager = entityManager;
+        this.transaccion = new TransactionTemplate(gestorTransacciones);
     }
 
     /**
@@ -50,9 +66,15 @@ public class IngresoRecurrenteEjecucionService {
             Long ingresoId,
             LocalDate fechaActual) {
 
+        Long usuarioId = ingresoRepository.buscarUsuarioId(ingresoId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No se encontró el ingreso recurrente para generar su obligación."));
+        bloqueoFinanciero.bloquear(usuarioId);
         IngresoRecurrente ingreso = ingresoRepository.findById(ingresoId)
                 .orElseThrow(() -> new IllegalStateException(
                         "No se encontró el ingreso recurrente para generar su obligación."));
+        // La petición de alta puede conservar la entidad en su contexto JPA entre transacciones.
+        entityManager.refresh(ingreso);
 
         LocalDate periodo = YearMonth.from(fechaActual).atDay(1);
 
@@ -94,6 +116,7 @@ public class IngresoRecurrenteEjecucionService {
      *
      * @return true si se ha ejecutado correctamente
      */
+    @Transactional(propagation = Propagation.NEVER)
     public boolean procesarEjecucionInicial(
             Long ejecucionId,
             LocalDate fechaEjecucion) {
@@ -136,11 +159,21 @@ public class IngresoRecurrenteEjecucionService {
      * Las obligaciones ya generadas se conservan aunque el ingreso
      * recurrente se modifique o desactive posteriormente.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public int generarObligaciones(LocalDate fechaActual) {
+        int obligacionesCreadas = 0;
+        for (Long usuarioId : ingresoRepository.buscarUsuariosConIngresosActivos()) {
+            obligacionesCreadas += transaccion.execute(
+                    estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+        }
+        return obligacionesCreadas;
+    }
 
+    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
+
+        bloqueoFinanciero.bloquear(usuarioId);
         List<IngresoRecurrente> ingresos =
-                ingresoRepository.buscarTodosLosIngresosActivosOrdenados();
+                ingresoRepository.buscarIngresosActivosOrdenados(usuarioId);
 
         int obligacionesCreadas = 0;
 
@@ -209,6 +242,7 @@ public class IngresoRecurrenteEjecucionService {
      * Intenta ejecutar todas las obligaciones pendientes cuya fecha
      * programada ya ha llegado.
      */
+    @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(LocalDate fechaActual) {
 
         List<IngresoRecurrenteEjecucion> pendientes =

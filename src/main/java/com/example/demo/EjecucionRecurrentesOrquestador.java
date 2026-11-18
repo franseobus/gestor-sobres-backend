@@ -18,6 +18,10 @@ import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
 
+/**
+ * Pendiente de A5: un fallo de generación puede omitir la ejecución de esa fase en el ciclo
+ * actual, aunque ya se hayan confirmado obligaciones de otros usuarios.
+ */
 @Component
 @Profile("!test")
 public class EjecucionRecurrentesOrquestador {

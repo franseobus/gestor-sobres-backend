@@ -38,6 +38,9 @@ public interface IngresoRecurrenteEjecucionRepository
             @Param("estado") EstadoIngresoRecurrenteEjecucion estado,
             @Param("fecha") LocalDate fecha);
 
+    @Query("SELECT e.ingresoRecurrente.usuario.id FROM IngresoRecurrenteEjecucion e WHERE e.id = :id")
+    Optional<Long> buscarUsuarioId(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT e

@@ -11,23 +11,28 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
 public class AsignacionMensualService {
 
     private final SobreRepository sobreRepository;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
 
     public AsignacionMensualService(
             SobreRepository sobreRepository,
-            MovimientoPresupuestoService movimientoPresupuestoService) {
+            MovimientoPresupuestoService movimientoPresupuestoService,
+            BloqueoFinancieroUsuario bloqueoFinanciero) {
         this.sobreRepository = sobreRepository;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
     }
 
     @Transactional
     public void procesarAsignacionesMensuales(Long usuarioId) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         YearMonth periodoActual = YearMonth.now();
         String periodo = periodoActual.toString();
 
@@ -85,6 +90,7 @@ public class AsignacionMensualService {
             Long sobreId,
             BigDecimal nuevoPresupuesto) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         Sobre sobre = sobreRepository.findByIdAndUsuario_Id(sobreId, usuarioId)
                 .orElseThrow(() -> new IllegalArgumentException("Sobre no encontrado"));
 

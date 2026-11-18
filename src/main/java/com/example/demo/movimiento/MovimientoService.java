@@ -26,6 +26,7 @@ import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
 
@@ -40,6 +41,7 @@ public class MovimientoService {
     private final EntityManager entityManager;
     private final AsignacionMensualService asignacionMensualService;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
 
     public MovimientoService(
             MovimientoRepository movimientoRepository,
@@ -47,7 +49,8 @@ public class MovimientoService {
             SobreRepository sobreRepository,
             EntityManager entityManager,
             AsignacionMensualService asignacionMensualService,
-            MovimientoPresupuestoService movimientoPresupuestoService) {
+            MovimientoPresupuestoService movimientoPresupuestoService,
+            BloqueoFinancieroUsuario bloqueoFinanciero) {
 
         this.movimientoRepository = movimientoRepository;
         this.usuarioRepository = usuarioRepository;
@@ -55,6 +58,7 @@ public class MovimientoService {
         this.entityManager = entityManager;
         this.asignacionMensualService = asignacionMensualService;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +108,7 @@ public class MovimientoService {
     @Transactional
     public MovimientoResponse crearMovimiento(Long usuarioId, MovimientoRequest request) {
 
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+        Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
@@ -353,6 +357,7 @@ public class MovimientoService {
             Long movimientoId,
             MovimientoRequest request) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         Movimiento movimiento = movimientoRepository
                 .findByIdAndUsuario_Id(movimientoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -527,6 +532,7 @@ public class MovimientoService {
             LocalDate fechaEjecucion) {
 
         Long usuarioId = ingreso.getUsuario().getId();
+        bloqueoFinanciero.bloquear(usuarioId);
 
         LocalDate periodo = YearMonth.from(fechaEjecucion).atDay(1);
 
@@ -576,7 +582,7 @@ public class MovimientoService {
 
         IngresoRecurrente ingreso = ejecucion.getIngresoRecurrente();
 
-        ingreso.getUsuario().getId();
+        bloqueoFinanciero.bloquear(ingreso.getUsuario().getId());
 
         LocalDate periodo = ejecucion.getPeriodo();
 
@@ -615,6 +621,7 @@ public class MovimientoService {
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
 
         Long usuarioId = gasto.getUsuario().getId();
+        bloqueoFinanciero.bloquear(usuarioId);
 
         LocalDate periodo = ejecucion.getPeriodo();
 

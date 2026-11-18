@@ -23,36 +23,36 @@ import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.sobre.dto.SobreResponse;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
-import com.example.demo.usuario.UsuarioRepository;
 
 @Service
 public class SobreService {
 
     private final SobreRepository sobreRepository;
-    private final UsuarioRepository usuarioRepository;
     private final IngresoRepository ingresoRepository;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
     private final GastoRepository gastoRepository;
     private final GastoRecurrenteEjecucionRepository ejecucionRepository;
     private final AsignacionMensualService asignacionMensualService;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
 
     public SobreService(
             SobreRepository sobreRepository,
-            UsuarioRepository usuarioRepository,
             IngresoRepository ingresoRepository,
             MovimientoPresupuestoService movimientoPresupuestoService,
             GastoRepository gastoRepository,
             GastoRecurrenteEjecucionRepository ejecucionRepository,
-            AsignacionMensualService asignacionMensualService) {
+            AsignacionMensualService asignacionMensualService,
+            BloqueoFinancieroUsuario bloqueoFinanciero) {
 
         this.sobreRepository = sobreRepository;
-        this.usuarioRepository = usuarioRepository;
         this.ingresoRepository = ingresoRepository;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
         this.gastoRepository = gastoRepository;
         this.ejecucionRepository = ejecucionRepository;
         this.asignacionMensualService = asignacionMensualService;
+        this.bloqueoFinanciero = bloqueoFinanciero;
     }
 
     @Transactional(readOnly = true)
@@ -72,7 +72,7 @@ public class SobreService {
     @Transactional
     public SobreResponse crearSobre(Long usuarioId, CrearSobreRequest request) {
 
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+        Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
@@ -125,6 +125,7 @@ public class SobreService {
             Long sobreId,
             ActualizarSobreRequest request) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         Sobre sobre = buscarSobreDelUsuario(sobreId, usuarioId);
 
         boolean activo = sobre.isActivo();
@@ -182,6 +183,7 @@ public class SobreService {
     @Transactional
     public SobreResponse desactivarSobre(Long usuarioId, Long sobreId) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         Sobre sobre = buscarSobreDelUsuario(sobreId, usuarioId);
 
         if (!sobre.isActivo()) {

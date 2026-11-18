@@ -11,7 +11,10 @@ import java.util.Set;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.demo.ingreso.dto.ActualizarIngresoRequest;
@@ -22,30 +25,33 @@ import com.example.demo.ingreso.dto.ReduccionPresupuestoRequest;
 import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
-import com.example.demo.usuario.UsuarioRepository;
 
 @Service
 public class IngresoService {
 
     private final IngresoRepository ingresoRepository;
-    private final UsuarioRepository usuarioRepository;
+    private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final IngresoRecurrenteEjecucionService ejecucionService;
     private final SobreRepository sobreRepository;
     private final AsignacionMensualService asignacionMensualService;
+    private final TransactionTemplate transaccion;
 
     public IngresoService(
             IngresoRepository ingresoRepository,
-            UsuarioRepository usuarioRepository,
+            BloqueoFinancieroUsuario bloqueoFinanciero,
             IngresoRecurrenteEjecucionService ejecucionService,
             SobreRepository sobreRepository,
-            AsignacionMensualService asignacionMensualService) {
+            AsignacionMensualService asignacionMensualService,
+            PlatformTransactionManager gestorTransacciones) {
 
         this.ingresoRepository = ingresoRepository;
-        this.usuarioRepository = usuarioRepository;
+        this.bloqueoFinanciero = bloqueoFinanciero;
         this.ejecucionService = ejecucionService;
         this.sobreRepository = sobreRepository;
         this.asignacionMensualService = asignacionMensualService;
+        this.transaccion = new TransactionTemplate(gestorTransacciones);
     }
 
     @Transactional(readOnly = true)
@@ -68,28 +74,25 @@ public class IngresoService {
      * Si el primer intento falla, el ingreso y su obligación
      * permanecen guardados para poder reintentarlos posteriormente.
      */
+    @Transactional(propagation = Propagation.NEVER)
     public IngresoResponse crearIngreso(
             Long usuarioId,
             IngresoRequest request) {
 
-        Usuario usuario = usuarioRepository
-                .findById(usuarioId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Usuario no encontrado"));
+        // La configuración queda confirmada antes de generar e intentar la obligación inicial.
+        Long ingresoId = transaccion.execute(estado -> {
+            Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
-        IngresoRecurrente ingreso = new IngresoRecurrente();
-
-        ingreso.setUsuario(usuario);
-        ingreso.setNombre(request.nombre());
-        ingreso.setImporte(request.importe());
-        ingreso.setDiaMes((short) 1);
-        ingreso.setActivo(true);
-
-        // 1. Guardamos el ingreso recurrente.
-        IngresoRecurrente guardado = ingresoRepository.save(ingreso);
-
-        Long ingresoId = guardado.getId();
+            IngresoRecurrente ingreso = new IngresoRecurrente();
+            ingreso.setUsuario(usuario);
+            ingreso.setNombre(request.nombre());
+            ingreso.setImporte(request.importe());
+            ingreso.setDiaMes((short) 1);
+            ingreso.setActivo(true);
+            return ingresoRepository.save(ingreso).getId();
+        });
 
         // 2. Obtenemos la fecha local de ejecución.
         LocalDate fechaEjecucion =
@@ -119,6 +122,7 @@ public class IngresoService {
             Long ingresoId,
             ActualizarIngresoRequest request) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         IngresoRecurrente ingreso = ingresoRepository
                 .findByIdAndUsuario_Id(ingresoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -175,6 +179,7 @@ public class IngresoService {
             Long ingresoId,
             DesactivarIngresoRequest request) {
 
+        bloqueoFinanciero.bloquear(usuarioId);
         IngresoRecurrente ingreso = ingresoRepository
                 .findByIdAndUsuario_Id(ingresoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(

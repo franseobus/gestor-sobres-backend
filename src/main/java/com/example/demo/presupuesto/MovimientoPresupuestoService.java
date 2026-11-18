@@ -27,6 +27,7 @@ import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.TransferirPresupuestoRequest;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
 
@@ -37,17 +38,20 @@ public class MovimientoPresupuestoService {
   private final MovimientoRepository movimientoRepository;
   private final UsuarioRepository usuarioRepository;
   private final SobreRepository sobreRepository;
+  private final BloqueoFinancieroUsuario bloqueoFinanciero;
 
   public MovimientoPresupuestoService(
       MovimientoPresupuestoRepository movimientoPresupuestoRepository,
       MovimientoRepository movimientoRepository,
       UsuarioRepository usuarioRepository,
-      SobreRepository sobreRepository) {
+      SobreRepository sobreRepository,
+      BloqueoFinancieroUsuario bloqueoFinanciero) {
 
     this.movimientoPresupuestoRepository = movimientoPresupuestoRepository;
     this.movimientoRepository = movimientoRepository;
     this.usuarioRepository = usuarioRepository;
     this.sobreRepository = sobreRepository;
+    this.bloqueoFinanciero = bloqueoFinanciero;
   }
 
   // =========================================================
@@ -162,7 +166,7 @@ public class MovimientoPresupuestoService {
       String concepto,
       Movimiento movimientoEconomico) {
 
-    Usuario usuario = obtenerUsuario(usuarioId);
+    Usuario usuario = bloquearUsuario(usuarioId);
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
 
     BigDecimal sinAsignar = consultarSaldoSinAsignar(usuarioId);
@@ -194,7 +198,7 @@ public class MovimientoPresupuestoService {
       String concepto,
       Movimiento movimientoEconomico) {
 
-    Usuario usuario = obtenerUsuario(usuarioId);
+    Usuario usuario = bloquearUsuario(usuarioId);
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
 
     BigDecimal saldoSobre = consultarSaldoSobre(usuarioId, sobre.getId());
@@ -236,7 +240,7 @@ public class MovimientoPresupuestoService {
           "El sobre de origen y el de destino deben ser diferentes");
     }
 
-    Usuario usuario = obtenerUsuario(usuarioId);
+    Usuario usuario = bloquearUsuario(usuarioId);
 
     Sobre origen = obtenerSobre(sobreOrigenId, usuarioId);
     Sobre destino = obtenerSobre(sobreDestinoId, usuarioId);
@@ -316,6 +320,7 @@ public class MovimientoPresupuestoService {
           "El movimiento económico todavía no está guardado");
     }
 
+    bloqueoFinanciero.bloquear(usuarioId);
     List<MovimientoPresupuesto> operaciones =
         movimientoPresupuestoRepository
             .findAllByMovimiento_IdAndUsuario_IdOrderByIdDesc(
@@ -561,6 +566,11 @@ public class MovimientoPresupuestoService {
         .orElseThrow(
             () -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+  }
+
+  private Usuario bloquearUsuario(Long usuarioId) {
+    return bloqueoFinanciero.bloquear(usuarioId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
   }
 
   private Sobre obtenerSobre(Long sobreId, Long usuarioId) {
