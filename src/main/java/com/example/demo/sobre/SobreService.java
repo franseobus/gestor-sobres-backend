@@ -18,6 +18,7 @@ import com.example.demo.gasto.GastoRepository;
 import com.example.demo.ingreso.IngresoRepository;
 import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
+import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
@@ -36,6 +37,7 @@ public class SobreService {
     private final GastoRecurrenteEjecucionRepository ejecucionRepository;
     private final AsignacionMensualService asignacionMensualService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
 
     public SobreService(
             SobreRepository sobreRepository,
@@ -44,7 +46,8 @@ public class SobreService {
             GastoRepository gastoRepository,
             GastoRecurrenteEjecucionRepository ejecucionRepository,
             AsignacionMensualService asignacionMensualService,
-            BloqueoFinancieroUsuario bloqueoFinanciero) {
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            ValidadorPresupuestoSobre validadorPresupuestoSobre) {
 
         this.sobreRepository = sobreRepository;
         this.ingresoRepository = ingresoRepository;
@@ -53,6 +56,7 @@ public class SobreService {
         this.ejecucionRepository = ejecucionRepository;
         this.asignacionMensualService = asignacionMensualService;
         this.bloqueoFinanciero = bloqueoFinanciero;
+        this.validadorPresupuestoSobre = validadorPresupuestoSobre;
     }
 
     @Transactional(readOnly = true)
@@ -141,7 +145,7 @@ public class SobreService {
                 nuevoPresupuesto);
 
         if (activo) {
-            validarGastosRecurrentes(
+            validadorPresupuestoSobre.validarPresupuestoMensual(
                     usuarioId,
                     sobreId,
                     nuevoPresupuesto);
@@ -298,27 +302,6 @@ public class SobreService {
                             + " €) supera la suma de los ingresos recurrentes activos ("
                             + ingresosRecurrentesActivos
                             + " €)");
-        }
-    }
-
-    private void validarGastosRecurrentes(
-            Long usuarioId,
-            Long sobreId,
-            BigDecimal presupuestoMensual) {
-
-        BigDecimal totalGastos = gastoRepository
-                .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
-                        usuarioId, sobreId)
-                .stream()
-                .map(GastoRecurrente::getImporte)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        if (totalGastos.compareTo(presupuestoMensual) > 0) {
-
-            throw new IllegalArgumentException(
-                    "Los gastos periódicos activos del sobre suman "
-                            + totalGastos
-                            + " €, por lo que no puedes establecer un presupuesto mensual inferior a esa cantidad.");
         }
     }
 

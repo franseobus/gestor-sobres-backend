@@ -1,7 +1,6 @@
 
 package com.example.demo.gasto;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -12,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.demo.gasto.dto.GastoRequest;
 import com.example.demo.gasto.dto.GastoResponse;
 import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
+import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
@@ -27,19 +27,22 @@ public class GastoService {
     private final SobreRepository sobreRepository;
     private final EntityManager entityManager;
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
+    private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
 
     public GastoService(
             GastoRepository gastoRepository,
             BloqueoFinancieroUsuario bloqueoFinanciero,
             EntityManager entityManager,
             SobreRepository sobreRepository,
-            GastoRecurrenteEjecucionIntentoRepository intentoRepository) {
+            GastoRecurrenteEjecucionIntentoRepository intentoRepository,
+            ValidadorPresupuestoSobre validadorPresupuestoSobre) {
 
         this.gastoRepository = gastoRepository;
         this.bloqueoFinanciero = bloqueoFinanciero;
         this.entityManager = entityManager;
         this.sobreRepository = sobreRepository;
         this.intentoRepository = intentoRepository;
+        this.validadorPresupuestoSobre = validadorPresupuestoSobre;
     }
 
     @Transactional(readOnly = true)
@@ -80,9 +83,9 @@ public class GastoService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Sobre no encontrado"));
 
-        validarPresupuestoSobre(
+        validadorPresupuestoSobre.validarGastoRecurrente(
                 usuarioId,
-                sobre.getId(),
+                sobre,
                 null,
                 request.importe());
 
@@ -118,9 +121,9 @@ public class GastoService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Sobre no encontrado"));
 
-        validarPresupuestoSobre(
+        validadorPresupuestoSobre.validarGastoRecurrente(
                 usuarioId,
-                sobre.getId(),
+                sobre,
                 gastoId,
                 request.importe());
 
@@ -193,43 +196,6 @@ public class GastoService {
                             intento.getError());
                 })
                 .toList();
-    }
-
-    private void validarPresupuestoSobre(
-            Long usuarioId,
-            Long sobreId,
-            Long gastoIdExcluir,
-            BigDecimal importeNuevo) {
-
-        List<GastoRecurrente> gastosActivos = gastoRepository
-                .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
-                        usuarioId, sobreId);
-
-        BigDecimal totalGastos = gastosActivos.stream()
-                .filter(gasto -> gastoIdExcluir == null
-                        || !gasto.getId().equals(gastoIdExcluir))
-                .map(GastoRecurrente::getImporte)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        totalGastos = totalGastos.add(importeNuevo);
-
-        Sobre sobre = sobreRepository.findByIdAndUsuario_Id(sobreId, usuarioId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Sobre no encontrado"));
-
-        if (!sobre.isActivo()) {
-            throw new IllegalArgumentException(
-                    "No se pueden asociar gastos periódicos a un sobre desactivado");
-        }
-
-        if (totalGastos.compareTo(sobre.getPresupuestoMensual()) > 0) {
-            throw new IllegalArgumentException(
-                    "Los gastos periódicos activos del sobre sumarían "
-                    + totalGastos
-                    + " €, superando su presupuesto mensual de "
-                    + sobre.getPresupuestoMensual()
-                    + " €");
-        }
     }
 
     private GastoResponse convertirAResponse(GastoRecurrente gasto) {

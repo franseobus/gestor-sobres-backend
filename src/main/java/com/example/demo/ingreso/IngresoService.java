@@ -23,6 +23,7 @@ import com.example.demo.ingreso.dto.IngresoRequest;
 import com.example.demo.ingreso.dto.IngresoResponse;
 import com.example.demo.ingreso.dto.ReduccionPresupuestoRequest;
 import com.example.demo.presupuesto.AsignacionMensualService;
+import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
@@ -36,6 +37,7 @@ public class IngresoService {
     private final IngresoRecurrenteEjecucionService ejecucionService;
     private final SobreRepository sobreRepository;
     private final AsignacionMensualService asignacionMensualService;
+    private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
     private final TransactionTemplate transaccion;
 
     public IngresoService(
@@ -44,6 +46,7 @@ public class IngresoService {
             IngresoRecurrenteEjecucionService ejecucionService,
             SobreRepository sobreRepository,
             AsignacionMensualService asignacionMensualService,
+            ValidadorPresupuestoSobre validadorPresupuestoSobre,
             PlatformTransactionManager gestorTransacciones) {
 
         this.ingresoRepository = ingresoRepository;
@@ -51,6 +54,7 @@ public class IngresoService {
         this.ejecucionService = ejecucionService;
         this.sobreRepository = sobreRepository;
         this.asignacionMensualService = asignacionMensualService;
+        this.validadorPresupuestoSobre = validadorPresupuestoSobre;
         this.transaccion = new TransactionTemplate(gestorTransacciones);
     }
 
@@ -271,7 +275,8 @@ public class IngresoService {
 
             totalReducciones = totalReducciones.add(reduccion.importe());
 
-            ajustes.add(new AjusteSobre(sobre, reduccion.importe()));
+            BigDecimal nuevoPresupuesto = sobre.getPresupuestoMensual().subtract(reduccion.importe());
+            ajustes.add(new AjusteSobre(sobre, nuevoPresupuesto));
         }
 
         // La suma debe coincidir exactamente con la reducción necesaria.
@@ -283,15 +288,13 @@ public class IngresoService {
                             + " €");
         }
 
-        // Aplicamos las reducciones únicamente después de validar todas.
         for (AjusteSobre ajuste : ajustes) {
+            validadorPresupuestoSobre.validarPresupuestoMensual(
+                    usuarioId, ajuste.sobre().getId(), ajuste.nuevoPresupuesto());
+        }
 
-            Sobre sobre = ajuste.sobre();
-
-            BigDecimal nuevoPresupuesto = sobre.getPresupuestoMensual()
-                    .subtract(ajuste.importe());
-
-            sobre.setPresupuestoMensual(nuevoPresupuesto);
+        for (AjusteSobre ajuste : ajustes) {
+            ajuste.sobre().setPresupuestoMensual(ajuste.nuevoPresupuesto());
         }
 
         if (!ajustes.isEmpty()) {
@@ -306,7 +309,7 @@ public class IngresoService {
 
     private record AjusteSobre(
             Sobre sobre,
-            BigDecimal importe) {
+            BigDecimal nuevoPresupuesto) {
     }
 
     private IngresoResponse convertirAResponse(IngresoRecurrente ingreso) {
