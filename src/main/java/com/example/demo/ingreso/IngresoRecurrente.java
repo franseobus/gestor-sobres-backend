@@ -1,0 +1,97 @@
+package com.example.demo.ingreso;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import com.example.demo.usuario.Usuario;
+
+@Entity
+@Table(name = "ingresos_recurrentes")
+public class IngresoRecurrente {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "usuario_id", nullable = false)
+  private Usuario usuario;
+
+  @Column(name = "nombre", nullable = false, length = 100)
+  private String nombre;
+
+  @Column(name = "importe", nullable = false, precision = 12, scale = 2)
+  private BigDecimal importe;
+
+  @Column(name = "dia_mes", nullable = false)
+  private Short diaMes;
+
+  @Column(name = "activo", nullable = false)
+  private boolean activo = true;
+
+  @Column(name = "ultima_ejecucion")
+  private LocalDate ultimaEjecucion;
+
+  @Column(name = "fecha_creacion", nullable = false, insertable = false, updatable = false)
+  private LocalDateTime fechaCreacion;
+
+  public IngresoRecurrente() {}
+
+  public Long getId() {
+    return id;
+  }
+
+  public Usuario getUsuario() {
+    return usuario;
+  }
+
+  public void setUsuario(Usuario usuario) {
+    this.usuario = usuario;
+  }
+
+  public String getNombre() {
+    return nombre;
+  }
+
+  public void setNombre(String nombre) {
+    this.nombre = nombre;
+  }
+
+  public BigDecimal getImporte() {
+    return importe;
+  }
+
+  public void setImporte(BigDecimal importe) {
+    this.importe = importe;
+  }
+
+  public Short getDiaMes() {
+    return diaMes;
+  }
+
+  public void setDiaMes(Short diaMes) {
+    this.diaMes = diaMes;
+  }
+
+  public boolean isActivo() {
+    return activo;
+  }
+
+  public void setActivo(boolean activo) {
+    this.activo = activo;
+  }
+
+  public LocalDate getUltimaEjecucion() {
+    return ultimaEjecucion;
+  }
+
+  public void setUltimaEjecucion(LocalDate ultimaEjecucion) {
+    this.ultimaEjecucion = ultimaEjecucion;
+  }
+
+  public LocalDateTime getFechaCreacion() {
+    return fechaCreacion;
+  }
+}

@@ -1,0 +1,117 @@
+.
+├── docker-compose.yml
+├── estructura-proyecto.txt
+├── HELP.md
+├── mvnw
+├── mvnw.cmd
+├── pom.xml
+└── src
+    ├── main
+    │   ├── java
+    │   │   └── com
+    │   │       └── example
+    │   │           └── demo
+    │   │               ├── config
+    │   │               │   └── SecurityConfig.java
+    │   │               ├── exception
+    │   │               │   ├── CoberturaInsuficienteException.java
+    │   │               │   ├── CoberturaInsuficienteResponse.java
+    │   │               │   ├── GlobalExceptionHandler.java
+    │   │               │   └── SobreDisponibleCoberturaResponse.java
+    │   │               ├── ExpenseManagerApplication.java
+    │   │               ├── gasto
+    │   │               │   ├── dto
+    │   │               │   │   ├── GastoRequest.java
+    │   │               │   │   └── GastoResponse.java
+    │   │               │   ├── GastoController.java
+    │   │               │   ├── GastoRecurrente.java
+    │   │               │   ├── GastoRepository.java
+    │   │               │   └── GastoService.java
+    │   │               ├── ingreso
+    │   │               │   ├── dto
+    │   │               │   │   ├── IngresoRequest.java
+    │   │               │   │   └── IngresoResponse.java
+    │   │               │   ├── IngresoController.java
+    │   │               │   ├── IngresoRecurrente.java
+    │   │               │   ├── IngresoRepository.java
+    │   │               │   └── IngresoService.java
+    │   │               ├── movimiento
+    │   │               │   ├── CoberturaGasto.java
+    │   │               │   ├── dto
+    │   │               │   │   ├── CoberturaMovimientoRequest.java
+    │   │               │   │   ├── ComprobarGastoResponse.java
+    │   │               │   │   ├── ConfirmarGastoRequest.java
+    │   │               │   │   ├── MovimientoRequest.java
+    │   │               │   │   └── MovimientoResponse.java
+    │   │               │   ├── MovimientoController.java
+    │   │               │   ├── Movimiento.java
+    │   │               │   ├── MovimientoRepository.java
+    │   │               │   ├── MovimientoService.java
+    │   │               │   └── TipoMovimiento.java
+    │   │               ├── presupuesto
+    │   │               │   ├── AsignacionMensualScheduler.java
+    │   │               │   ├── AsignacionMensualService.java
+    │   │               │   ├── AsignacionMensualStartup.java
+    │   │               │   ├── dto
+    │   │               │   │   ├── AsignarPresupuestoRequest.java
+    │   │               │   │   ├── MovimientoHistorialProyeccion.java
+    │   │               │   │   ├── MovimientoHistorialResponse.java
+    │   │               │   │   ├── MovimientoPresupuestoResponse.java
+    │   │               │   │   ├── ResumenPresupuestoResponse.java
+    │   │               │   │   ├── RetirarPresupuestoRequest.java
+    │   │               │   │   ├── SaldoPresupuestoResponse.java
+    │   │               │   │   └── TransferirPresupuestoRequest.java
+    │   │               │   ├── MovimientoHistorialController.java
+    │   │               │   ├── MovimientoPresupuestoController.java
+    │   │               │   ├── MovimientoPresupuesto.java
+    │   │               │   ├── MovimientoPresupuestoRepository.java
+    │   │               │   ├── MovimientoPresupuestoService.java
+    │   │               │   ├── ResumenPresupuestoController.java
+    │   │               │   ├── ResumenPresupuestoService.java
+    │   │               │   └── TipoMovimientoPresupuesto.java
+    │   │               ├── seguridad
+    │   │               │   └── JwtService.java
+    │   │               ├── sobre
+    │   │               │   ├── dto
+    │   │               │   │   ├── ActualizarSobreRequest.java
+    │   │               │   │   ├── CrearSobreRequest.java
+    │   │               │   │   ├── SaldoSobreResponse.java
+    │   │               │   │   ├── SobreDisponibleResponse.java
+    │   │               │   │   └── SobreResponse.java
+    │   │               │   ├── SobreController.java
+    │   │               │   ├── Sobre.java
+    │   │               │   ├── SobreRepository.java
+    │   │               │   └── SobreService.java
+    │   │               └── usuario
+    │   │                   ├── dto
+    │   │                   │   ├── ActualizarAsignacionMensualRequest.java
+    │   │                   │   ├── LoginRequest.java
+    │   │                   │   ├── LoginResponse.java
+    │   │                   │   ├── RegistroUsuarioRequest.java
+    │   │                   │   └── UsuarioResponse.java
+    │   │                   ├── UsuarioController.java
+    │   │                   ├── Usuario.java
+    │   │                   ├── UsuarioRepository.java
+    │   │                   └── UsuarioService.java
+    │   └── resources
+    │       ├── application.properties
+    │       ├── db
+    │       │   └── migration
+    │       │       ├── V1__crear_esquema_inicial.sql
+    │       │       ├── V2__ingresos_gastos_recurrentes_y_presupuestos.sql
+    │       │       ├── V3__ajustes_movimientos_presupuesto.sql
+    │       │       ├── V4__crear_asignaciones_recurrentes.sql
+    │       │       ├── V5__agregar_presupuesto_mensual_a_sobres.sql
+    │       │       ├── V6__eliminar_asignaciones_recurrentes.sql
+    │       │       ├── V7__seguimiento_asignaciones_mensuales.sql
+    │       │       └── V8__vincular_movimientos_presupuesto_con_movimientos.sql
+    │       ├── static
+    │       └── templates
+    └── test
+        └── java
+            └── com
+                └── example
+                    └── demo
+                        └── ExpenseManagerApplicationTests.java
+
+32 directories, 83 files
