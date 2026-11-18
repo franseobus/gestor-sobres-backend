@@ -27,6 +27,7 @@ import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.TransferirPresupuestoRequest;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.sobre.ValidadorSobreActivo;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
@@ -168,6 +169,7 @@ public class MovimientoPresupuestoService {
 
     Usuario usuario = bloquearUsuario(usuarioId);
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
+    ValidadorSobreActivo.validar(sobre, usuarioId);
 
     BigDecimal sinAsignar = consultarSaldoSinAsignar(usuarioId);
 
@@ -200,6 +202,7 @@ public class MovimientoPresupuestoService {
 
     Usuario usuario = bloquearUsuario(usuarioId);
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
+    ValidadorSobreActivo.validar(sobre, usuarioId);
 
     BigDecimal saldoSobre = consultarSaldoSobre(usuarioId, sobre.getId());
 
@@ -329,7 +332,10 @@ public class MovimientoPresupuestoService {
     Map<Long, List<MovimientoPresupuesto>> operacionesAgrupadas =
         new LinkedHashMap<>();
 
+    // Comprueba todos los sobres antes de aplicar la primera compensación presupuestaria.
     for (MovimientoPresupuesto operacion : operaciones) {
+      ValidadorSobreActivo.validar(operacion.getSobre(), usuarioId,
+          "No se puede editar el movimiento porque una compensación presupuestaria afecta a un sobre desactivado.");
       operacionesAgrupadas
           .computeIfAbsent(
               operacion.getOperacionId(),

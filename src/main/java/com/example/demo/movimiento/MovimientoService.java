@@ -26,6 +26,7 @@ import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.sobre.ValidadorSobreActivo;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
@@ -113,6 +114,7 @@ public class MovimientoService {
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
         Sobre sobre = obtenerSobreOpcional(request.sobreId(), usuarioId);
+        ValidadorSobreActivo.validar(sobre, usuarioId);
 
         CoberturaPreparada coberturaPreparada = null;
 
@@ -371,6 +373,10 @@ public class MovimientoService {
 
         Sobre sobreOriginal = movimiento.getSobre();
         Sobre nuevoSobre = obtenerSobreOpcional(request.sobreId(), usuarioId);
+
+        ValidadorSobreActivo.validar(sobreOriginal, usuarioId,
+                "No se puede editar un movimiento asociado a un sobre desactivado.");
+        ValidadorSobreActivo.validar(nuevoSobre, usuarioId);
 
         Movimiento compensacionTemporal =
                 crearMovimientoCompensacionTemporal(movimiento);
