@@ -39,6 +39,39 @@ public interface MovimientoPresupuestoRepository
         """)
   BigDecimal calcularTotalMovimientosPresupuesto(@Param("usuarioId") Long usuarioId);
 
+  // Las coberturas se imputan por su efecto neto y la fecha vigente de su movimiento.
+  @Query(value = """
+      SELECT COALESCE(SUM(destinado.importe), 0)
+      FROM (
+          SELECT m.importe
+          FROM movimientos m
+          WHERE m.usuario_id = :usuarioId AND m.sobre_id = :sobreId
+            AND m.tipo = 'INGRESO' AND m.fecha >= :desde AND m.fecha < :hasta
+
+          UNION ALL
+
+          SELECT mp.importe
+          FROM movimientos_presupuesto mp
+          WHERE mp.usuario_id = :usuarioId AND mp.sobre_id = :sobreId
+            AND mp.movimiento_id IS NULL AND mp.importe > 0
+            AND mp.tipo IN ('ASIGNACION', 'TRANSFERENCIA')
+            AND mp.fecha >= :desde AND mp.fecha < :hasta
+
+          UNION ALL
+
+          SELECT SUM(mp.importe) AS importe
+          FROM movimientos_presupuesto mp
+          JOIN movimientos m ON m.id = mp.movimiento_id AND m.usuario_id = mp.usuario_id
+          WHERE mp.usuario_id = :usuarioId AND mp.sobre_id = :sobreId
+            AND m.tipo = 'GASTO' AND m.fecha >= :desde AND m.fecha < :hasta
+          GROUP BY mp.movimiento_id
+          HAVING SUM(mp.importe) > 0
+      ) destinado
+      """, nativeQuery = true)
+  BigDecimal calcularImporteDestinadoAlSobre(
+      @Param("usuarioId") Long usuarioId, @Param("sobreId") Long sobreId,
+      @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
+
   @Query(value = "SELECT nextval('operacion_presupuesto_seq')", nativeQuery = true)
   Long siguienteOperacionId();
 

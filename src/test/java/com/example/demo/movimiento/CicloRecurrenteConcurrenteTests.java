@@ -39,6 +39,7 @@ import com.example.demo.ingreso.IngresoService;
 import com.example.demo.ingreso.dto.IngresoRequest;
 import com.example.demo.movimiento.dto.MovimientoRequest;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
+import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
@@ -72,6 +73,9 @@ class CicloRecurrenteConcurrenteTests {
   void unFalloEnElGastoRecurrenteRevierteElCargoYLaCoberturaYRegistraElFallo() throws Exception {
     Long usuario = crearUsuarioConIngreso();
     Long sobre = crearSobre(usuario, "40");
+    // El alta completa los 20 pendientes. Restituye la necesidad de cobertura del intento de prueba.
+    presupuesto.retirar(usuario, new RetirarPresupuestoRequest(
+        sobre, new BigDecimal("20"), "Retirada de preparación"));
     Long gasto = crearGasto(usuario, sobre, "Recurrente concurrente", "60");
     LocalDate periodo = YearMonth.now().minusMonths(1).atDay(1);
     Long obligacion = crearObligacionDePrueba(gasto, sobre, periodo);
@@ -154,8 +158,10 @@ class CicloRecurrenteConcurrenteTests {
     assertThat(saldos.saldosSobres().get(sobre)).isEqualByComparingTo("40");
     assertThat(jdbc.sql("SELECT concepto FROM movimientos WHERE usuario_id = :usuario")
         .param("usuario", usuario).query(String.class).list()).containsExactlyInAnyOrder("Ingreso", "Gasto manual");
-    assertThat(jdbc.sql("SELECT concepto FROM movimientos_presupuesto WHERE usuario_id = :usuario")
-        .param("usuario", usuario).query(String.class).list()).containsExactly("Asignación inicial: Sobre");
+    assertThat(jdbc.sql("SELECT concepto FROM movimientos_presupuesto WHERE usuario_id = :usuario ORDER BY id")
+        .param("usuario", usuario).query(String.class).list())
+        .containsExactly("Asignación inicial: Sobre", "Asignación mensual " + YearMonth.now(),
+            "Retirada de preparación");
   }
 
   @Test

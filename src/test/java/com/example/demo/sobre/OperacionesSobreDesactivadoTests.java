@@ -232,9 +232,15 @@ class OperacionesSobreDesactivadoTests {
   @Test
   void excluyeDeLaAsignacionMensualUnSobreDesactivadoConPresupuestoPositivo() {
     ingresos.crearIngreso(usuarioId, new IngresoRequest("Ingreso mensual", euros("100")));
-    Long inactivo = crearSobre("Archivado", "60");
+    Long inactivo = crearSobre("Archivado", "0");
+    Long activo = crearSobre("Activo", "0");
+    // Ambos presupuestos deben seguir pendientes para comprobar que solo se procesa el sobre activo.
+    assertThat(jdbc.sql("""
+        UPDATE sobres SET presupuesto_mensual = CASE WHEN id = :inactivo THEN 60 ELSE 40 END
+        WHERE usuario_id = :usuario AND id IN (:inactivo, :activo)
+        """).param("inactivo", inactivo).param("activo", activo)
+        .param("usuario", usuarioId).update()).isEqualTo(2);
     sobres.desactivarSobre(usuarioId, inactivo);
-    Long activo = crearSobre("Activo", "40");
     var antes = leerEstado();
     assertThat(antes.saldos().sinAsignar()).isEqualByComparingTo("100");
 

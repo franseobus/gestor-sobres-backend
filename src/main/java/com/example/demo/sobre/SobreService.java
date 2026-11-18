@@ -116,6 +116,8 @@ public class SobreService {
             movimientoPresupuestoService.asignar(usuarioId, asignacion);
         }
 
+        asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+
         return convertirAResponse(sobreGuardado);
     }
 

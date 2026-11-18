@@ -2,13 +2,13 @@
 package com.example.demo.presupuesto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
@@ -17,14 +17,17 @@ import com.example.demo.usuario.BloqueoFinancieroUsuario;
 public class AsignacionMensualService {
 
     private final SobreRepository sobreRepository;
+    private final MovimientoPresupuestoRepository movimientoPresupuestoRepository;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
 
     public AsignacionMensualService(
             SobreRepository sobreRepository,
+            MovimientoPresupuestoRepository movimientoPresupuestoRepository,
             MovimientoPresupuestoService movimientoPresupuestoService,
             BloqueoFinancieroUsuario bloqueoFinanciero) {
         this.sobreRepository = sobreRepository;
+        this.movimientoPresupuestoRepository = movimientoPresupuestoRepository;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
         this.bloqueoFinanciero = bloqueoFinanciero;
     }
@@ -33,9 +36,18 @@ public class AsignacionMensualService {
     public void procesarAsignacionesMensuales(Long usuarioId) {
 
         bloqueoFinanciero.bloquear(usuarioId);
-        YearMonth periodoActual = YearMonth.now();
-        String periodo = periodoActual.toString();
+        procesarAsignacionesMensuales(usuarioId, LocalDate.now());
+    }
 
+    private void procesarAsignacionesMensuales(Long usuarioId, LocalDate fecha) {
+
+        YearMonth periodoActual = YearMonth.from(fecha);
+        String periodo = periodoActual.toString();
+        LocalDate desde = periodoActual.atDay(1);
+        LocalDate hasta = desde.plusMonths(1);
+
+        // El cálculo también debe ver los apuntes y sobres guardados por el llamador.
+        movimientoPresupuestoRepository.flush();
         List<Sobre> sobres = sobreRepository
                 .findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(usuarioId);
 
@@ -45,13 +57,10 @@ public class AsignacionMensualService {
                 continue;
             }
 
-            if (!periodo.equals(sobre.getPeriodoAsignacion())) {
-                sobre.setPeriodoAsignacion(periodo);
-                sobre.setImporteAsignadoPeriodo(BigDecimal.ZERO);
-            }
-
-            BigDecimal pendiente = sobre.getPresupuestoMensual()
-                    .subtract(sobre.getImporteAsignadoPeriodo());
+            prepararSeguimientoAutomatico(sobre, periodo);
+            BigDecimal destinado = movimientoPresupuestoRepository.calcularImporteDestinadoAlSobre(
+                    usuarioId, sobre.getId(), desde, hasta);
+            BigDecimal pendiente = sobre.getPresupuestoMensual().subtract(destinado).max(BigDecimal.ZERO);
 
             if (pendiente.compareTo(BigDecimal.ZERO) <= 0) {
                 sobreRepository.save(sobre);
@@ -68,14 +77,9 @@ public class AsignacionMensualService {
 
             BigDecimal importeAsignar = pendiente.min(sinAsignar);
 
-            AsignarPresupuestoRequest request = new AsignarPresupuestoRequest(
-                    sobre.getId(),
-                    importeAsignar,
-                    "Asignación mensual " + periodo
-            );
+            movimientoPresupuestoService.asignarMensualmente(usuarioId, sobre.getId(), importeAsignar, fecha);
 
-            movimientoPresupuestoService.asignar(usuarioId, request);
-
+            // Los campos existentes conservan el seguimiento de las asignaciones automáticas.
             sobre.setImporteAsignadoPeriodo(
                     sobre.getImporteAsignadoPeriodo().add(importeAsignar)
             );
@@ -94,14 +98,8 @@ public class AsignacionMensualService {
         Sobre sobre = sobreRepository.findByIdAndUsuario_Id(sobreId, usuarioId)
                 .orElseThrow(() -> new IllegalArgumentException("Sobre no encontrado"));
 
-        String periodoActual = YearMonth.now().toString();
-
-        // Si el periodo almacenado no es el actual,
-        // comenzamos a contar las asignaciones desde cero.
-        if (!periodoActual.equals(sobre.getPeriodoAsignacion())) {
-            sobre.setPeriodoAsignacion(periodoActual);
-            sobre.setImporteAsignadoPeriodo(BigDecimal.ZERO);
-        }
+        LocalDate fecha = LocalDate.now();
+        prepararSeguimientoAutomatico(sobre, YearMonth.from(fecha).toString());
 
         // Guardamos el nuevo presupuesto mensual.
         // No retiramos dinero aunque lo ya asignado supere el nuevo presupuesto.
@@ -110,7 +108,14 @@ public class AsignacionMensualService {
 
         // Recalculamos las asignaciones pendientes de todos los sobres,
         // respetando su prioridad.
-        procesarAsignacionesMensuales(usuarioId);
+        procesarAsignacionesMensuales(usuarioId, fecha);
+    }
+
+    private void prepararSeguimientoAutomatico(Sobre sobre, String periodo) {
+        if (!periodo.equals(sobre.getPeriodoAsignacion())) {
+            sobre.setPeriodoAsignacion(periodo);
+            sobre.setImporteAsignadoPeriodo(BigDecimal.ZERO);
+        }
     }
 }
 

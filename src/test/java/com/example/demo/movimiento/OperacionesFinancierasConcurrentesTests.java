@@ -200,7 +200,11 @@ class OperacionesFinancierasConcurrentesTests {
   void asignacionMensualRecalculaLosFondosDespuesDeUnGastoManual() throws Exception {
     ingresos.crearIngreso(usuarioId, new IngresoRequest("Ingreso mensual", euros("100")));
     Long destino = sobres.crearSobre(usuarioId, new CrearSobreRequest("Ahorro", null, null, null,
-        CERO, euros("60"), 2)).id();
+        CERO, CERO, 2)).id();
+    // Prepara un presupuesto pendiente para que la ejecución que compite sea la primera en asignar.
+    assertThat(jdbc.sql("""
+        UPDATE sobres SET presupuesto_mensual = 60 WHERE id = :sobre AND usuario_id = :usuario
+        """).param("sobre", destino).param("usuario", usuarioId).update()).isOne();
 
     Resultado resultado = competir(
         () -> crearMovimiento(GASTO, "Gasto manual", "60", null),
@@ -219,10 +223,9 @@ class OperacionesFinancierasConcurrentesTests {
   @Test
   void dosObligacionesDeGastosDistintasCompitenPorElMismoSaldo() throws Exception {
     ingresos.crearIngreso(usuarioId, new IngresoRequest("Ingreso mensual", euros("120")));
+    crearMovimiento(GASTO, "Gasto inicial", "20", null);
     Long sobre = sobres.crearSobre(usuarioId, new CrearSobreRequest("Gastos", null, null, null,
         CERO, euros("120"), 2)).id();
-    crearMovimiento(GASTO, "Gasto inicial", "20", null);
-    presupuesto.asignar(usuarioId, new AsignarPresupuestoRequest(sobre, euros("100"), "Asignación"));
     Long gastoA = gastosRecurrentes.crearGasto(usuarioId,
         new GastoRequest("Recurrente A", euros("60"), (short) 1, sobre)).id();
     Long gastoB = gastosRecurrentes.crearGasto(usuarioId,
@@ -247,7 +250,7 @@ class OperacionesFinancierasConcurrentesTests {
         List.of(apunte(null, "INGRESO", "Ingreso mensual", "120"),
             apunte(null, "GASTO", "Gasto inicial", "20"),
             apunte(sobre, "GASTO", "Recurrente A", "60")),
-        List.of(apunte(sobre, "ASIGNACION", "Asignación", "100")));
+        List.of(apunte(sobre, "ASIGNACION", "Asignación mensual " + YearMonth.now(), "100")));
   }
 
   @Test

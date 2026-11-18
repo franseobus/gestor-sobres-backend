@@ -3,6 +3,7 @@ package com.example.demo.presupuesto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,7 +69,13 @@ public class MovimientoPresupuestoService {
         request.sobreId(),
         request.importe(),
         request.concepto(),
+        null,
         null);
+  }
+
+  @Transactional
+  public void asignarMensualmente(Long usuarioId, Long sobreId, BigDecimal importe, LocalDate fecha) {
+    asignar(usuarioId, sobreId, importe, "Asignación mensual " + YearMonth.from(fecha), null, fecha);
   }
 
   @Transactional
@@ -115,7 +122,8 @@ public class MovimientoPresupuestoService {
         sobreId,
         importe,
         concepto,
-        movimientoEconomico);
+        movimientoEconomico,
+        null);
   }
 
   @Transactional
@@ -165,7 +173,8 @@ public class MovimientoPresupuestoService {
       Long sobreId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fecha) {
 
     Usuario usuario = bloquearUsuario(usuarioId);
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
@@ -188,7 +197,8 @@ public class MovimientoPresupuestoService {
             importe,
             concepto,
             TipoMovimientoPresupuesto.ASIGNACION,
-            movimientoEconomico);
+            movimientoEconomico,
+            fecha != null ? fecha : LocalDate.now());
 
     return convertirAResponse(movimientoPresupuestoRepository.save(movimiento));
   }
@@ -222,7 +232,8 @@ public class MovimientoPresupuestoService {
             importe.negate(),
             concepto,
             TipoMovimientoPresupuesto.RETIRADA,
-            movimientoEconomico);
+            movimientoEconomico,
+            LocalDate.now());
 
     MovimientoPresupuesto guardado = movimientoPresupuestoRepository.save(movimiento);
 
@@ -265,6 +276,7 @@ public class MovimientoPresupuestoService {
 
     Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
 
+    LocalDate fecha = LocalDate.now();
     MovimientoPresupuesto salida =
         crearMovimiento(
             usuario,
@@ -273,7 +285,8 @@ public class MovimientoPresupuestoService {
             importe.negate(),
             concepto,
             TipoMovimientoPresupuesto.TRANSFERENCIA,
-            movimientoEconomico);
+            movimientoEconomico,
+            fecha);
 
     MovimientoPresupuesto entrada =
         crearMovimiento(
@@ -283,7 +296,8 @@ public class MovimientoPresupuestoService {
             importe,
             concepto,
             TipoMovimientoPresupuesto.TRANSFERENCIA,
-            movimientoEconomico);
+            movimientoEconomico,
+            fecha);
 
     List<MovimientoPresupuesto> guardados =
         movimientoPresupuestoRepository.saveAll(List.of(salida, entrada));
@@ -388,7 +402,8 @@ public class MovimientoPresupuestoService {
               filas.get(0).getSobre().getId(),
               importe,
               concepto,
-              movimientoEconomico);
+              movimientoEconomico,
+              null);
         }
 
         case TRANSFERENCIA -> {
@@ -595,7 +610,8 @@ public class MovimientoPresupuestoService {
       BigDecimal importe,
       String concepto,
       TipoMovimientoPresupuesto tipo,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fecha) {
 
     MovimientoPresupuesto movimiento = new MovimientoPresupuesto();
 
@@ -605,7 +621,7 @@ public class MovimientoPresupuestoService {
     movimiento.setOperacionId(operacionId);
     movimiento.setImporte(importe);
     movimiento.setConcepto(concepto);
-    movimiento.setFecha(LocalDate.now());
+    movimiento.setFecha(fecha);
     movimiento.setTipo(tipo);
 
     return movimiento;

@@ -9,6 +9,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +33,8 @@ import com.example.demo.usuario.Usuario;
 
 @Service
 public class IngresoService {
+
+    private static final Logger logger = LoggerFactory.getLogger(IngresoService.class);
 
     private final IngresoRepository ingresoRepository;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
@@ -108,9 +112,15 @@ public class IngresoService {
                 fechaEjecucion);
 
         // 4. Intentamos ejecutar exclusivamente esta obligación.
-        ejecucionService.procesarEjecucionInicial(
-                ejecucionId,
-                fechaEjecucion);
+        if (ejecucionService.procesarEjecucionInicial(ejecucionId, fechaEjecucion)) {
+            try {
+                asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+            } catch (RuntimeException ex) {
+                // El abono ya está confirmado. Las asignaciones pendientes pueden completarse más adelante.
+                logger.error("No se pudieron completar las asignaciones tras el abono inicial del ingreso {}.",
+                        ingresoId, ex);
+            }
+        }
 
         // 5. Recuperamos el ingreso desde la base de datos.
         IngresoRecurrente resultado = ingresoRepository.findById(ingresoId)

@@ -85,7 +85,8 @@ class ReduccionPresupuestoIngresoTests {
   @Test
   void rechazaReducirUnIngresoSiElPresupuestoQuedaPorDebajoDeLaSumaDeGastosActivos() throws Exception {
     Long ingreso = crearIngreso("Ingreso mensual", "100");
-    Long sobre = crearSobre("Hogar", "100", "80");
+    Long sobre = crearSobre("Hogar", "0", "80");
+    prepararPresupuestoPendiente(sobre, "100");
     crearGasto(sobre, "Primer gasto", "40");
     crearGasto(sobre, "Segundo gasto", "30");
     comprobarPresupuesto(sobre, "100");
@@ -104,7 +105,7 @@ class ReduccionPresupuestoIngresoTests {
     Long sobre = crearSobre("Hogar", "100", "85");
     crearGasto(sobre, "Gasto activo", "70");
     comprobarPresupuesto(sobre, "100");
-    comprobarSaldos("45", Map.of(sobre, euros("85")));
+    comprobarSaldos("30", Map.of(sobre, euros("100")));
     var antes = leerEstado();
 
     var respuesta = desactivarIngreso(ingreso, reduccion(sobre, "50"));
@@ -115,8 +116,10 @@ class ReduccionPresupuestoIngresoTests {
   @Test
   void rechazaTodosLosAjustesDistribuidosAunqueSoloElUltimoSobreIncumplaElMinimo() throws Exception {
     Long ingreso = crearIngreso("Ingreso mensual", "150");
-    Long primero = crearSobre("Primer sobre", "80", "45");
-    Long segundo = crearSobre("Segundo sobre", "70", "10");
+    Long primero = crearSobre("Primer sobre", "0", "45");
+    Long segundo = crearSobre("Segundo sobre", "0", "10");
+    prepararPresupuestoPendiente(primero, "80");
+    prepararPresupuestoPendiente(segundo, "70");
     crearGasto(primero, "Gasto del primer sobre", "30");
     crearGasto(segundo, "Gasto del segundo sobre", "50");
     comprobarPresupuesto(primero, "80");
@@ -393,6 +396,13 @@ class ReduccionPresupuestoIngresoTests {
   private Long crearSobre(String nombre, String mensual, String inicial) {
     return sobres.crearSobre(usuarioId, new CrearSobreRequest(
         nombre, null, null, null, euros(inicial), euros(mensual), 2)).id();
+  }
+
+  private void prepararPresupuestoPendiente(Long sobre, String importe) {
+    // Representa un presupuesto vigente pendiente de asignación después del alta.
+    assertThat(jdbc.sql("""
+        UPDATE sobres SET presupuesto_mensual = :importe WHERE id = :sobre AND usuario_id = :usuario
+        """).param("importe", euros(importe)).param("sobre", sobre).param("usuario", usuarioId).update()).isOne();
   }
 
   private Long crearGasto(Long sobre, String nombre, String importe) {
