@@ -31,18 +31,20 @@ public interface GastoRecurrenteEjecucionRepository
     findAllByGastoRecurrente_IdOrderByPeriodoAsc(Long gastoRecurrenteId);
     
     @Query("""
-            SELECT e
+            SELECT e.id
             FROM GastoRecurrenteEjecucion e
-            JOIN FETCH e.gastoRecurrente g
-            LEFT JOIN FETCH e.sobre s
+            JOIN e.gastoRecurrente g
+            LEFT JOIN e.sobre s
             WHERE e.estado = :estado
               AND e.fechaProgramada <= :fecha
+              AND (:usuarioId IS NULL OR g.usuario.id = :usuarioId)
             ORDER BY COALESCE(s.prioridad, 2) ASC,
                      g.fechaCreacion ASC,
                      e.importe DESC,
                      g.id ASC
             """)
-    List<GastoRecurrenteEjecucion> buscarEjecucionesPendientes(
+    List<Long> buscarIdsEjecucionesPendientes(
+            @Param("usuarioId") Long usuarioId,
             @Param("estado") EstadoGastoRecurrenteEjecucion estado,
             @Param("fecha") LocalDate fecha);
 

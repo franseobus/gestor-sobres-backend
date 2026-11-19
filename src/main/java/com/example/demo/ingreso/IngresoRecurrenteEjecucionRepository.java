@@ -25,16 +25,18 @@ public interface IngresoRecurrenteEjecucionRepository
                     Long ingresoRecurrenteId);
 
     @Query("""
-            SELECT e
+            SELECT e.id
             FROM IngresoRecurrenteEjecucion e
-            JOIN FETCH e.ingresoRecurrente i
+            JOIN e.ingresoRecurrente i
             WHERE e.estado = :estado
               AND e.fechaProgramada <= :fecha
+              AND (:usuarioId IS NULL OR i.usuario.id = :usuarioId)
             ORDER BY i.fechaCreacion ASC,
                      e.periodo ASC,
                      e.id ASC
             """)
-    List<IngresoRecurrenteEjecucion> buscarEjecucionesPendientes(
+    List<Long> buscarIdsEjecucionesPendientes(
+            @Param("usuarioId") Long usuarioId,
             @Param("estado") EstadoIngresoRecurrenteEjecucion estado,
             @Param("fecha") LocalDate fecha);
 

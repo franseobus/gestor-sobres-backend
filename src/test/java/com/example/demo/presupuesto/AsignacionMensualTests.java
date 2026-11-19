@@ -24,8 +24,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 
+import com.example.demo.CicloRecurrenteUsuario;
 import com.example.demo.EjecucionRecurrentesOrquestador;
-import com.example.demo.gasto.GastoRecurrenteEjecucionService;
 import com.example.demo.gasto.GastoService;
 import com.example.demo.gasto.dto.GastoRequest;
 import com.example.demo.ingreso.IngresoRecurrenteEjecucionService;
@@ -59,7 +59,7 @@ class AsignacionMensualTests {
   @Autowired private IngresoService ingresos;
   @Autowired private GastoService gastos;
   @Autowired private IngresoRecurrenteEjecucionService ejecucionesIngreso;
-  @Autowired private GastoRecurrenteEjecucionService ejecucionesGasto;
+  @Autowired private CicloRecurrenteUsuario cicloUsuario;
   @Autowired private JdbcClient jdbc;
 
   private Long usuarioId;
@@ -134,8 +134,7 @@ class AsignacionMensualTests {
         .param("usuario", usuarioId).update()).isOne();
     comprobarEstado("0", Map.of(sobre, "0"));
 
-    var recuperacion = new EjecucionRecurrentesOrquestador(
-        ejecucionesIngreso, asignaciones, ejecucionesGasto, usuarioRepository);
+    var recuperacion = new EjecucionRecurrentesOrquestador(cicloUsuario, usuarioRepository);
     recuperacion.recuperarObligacionesAlArrancar();
     recuperacion.recuperarObligacionesAlArrancar();
 

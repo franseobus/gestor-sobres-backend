@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.exception.CoberturaInsuficienteException;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
@@ -49,10 +50,15 @@ public class GastoRecurrenteEjecucionService {
     public int generarObligaciones(LocalDate fechaActual) {
         int obligacionesCreadas = 0;
         for (Long usuarioId : gastoRepository.buscarUsuariosConGastosActivos()) {
-            obligacionesCreadas += transaccion.execute(
-                    estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+            obligacionesCreadas += generarObligaciones(usuarioId, fechaActual);
         }
         return obligacionesCreadas;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public int generarObligaciones(Long usuarioId, LocalDate fechaActual) {
+        return transaccion.execute(
+                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
     }
 
     private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
@@ -127,47 +133,45 @@ public class GastoRecurrenteEjecucionService {
     // Cada intento termina su transacción antes de registrar el fallo en otra.
     @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(LocalDate fechaActual) {
+        return procesarEjecucionesPendientes(null, fechaActual);
+    }
 
-        List<GastoRecurrenteEjecucion> pendientes =
-                ejecucionRepository.buscarEjecucionesPendientes(
+    @Transactional(propagation = Propagation.NEVER)
+    public int procesarEjecucionesPendientes(Long usuarioId, LocalDate fechaActual) {
+        List<Long> pendientes =
+                ejecucionRepository.buscarIdsEjecucionesPendientes(
+                        usuarioId,
                         EstadoGastoRecurrenteEjecucion.PENDIENTE,
                         fechaActual);
 
         int ejecucionesRealizadas = 0;
 
-        for (GastoRecurrenteEjecucion ejecucion : pendientes) {
-
-            Long ejecucionId = ejecucion.getId();
-
+        for (Long ejecucionId : pendientes) {
             try {
-
-                boolean ejecutada = intentoService.intentarEjecutar(
-                        ejecucionId,
-                        fechaActual);
-
-                if (ejecutada) {
+                if (intentoService.intentarEjecutar(ejecucionId, fechaActual)) {
                     ejecucionesRealizadas++;
                 }
-
-            } catch (Exception e) {
-
+            } catch (RuntimeException ex) {
+                boolean sinFondos = ex instanceof CoberturaInsuficienteException;
                 try {
-                    falloService.registrarIntentoFallido(
-                            ejecucionId,
-                            e.getMessage());
-
-                } catch (Exception errorRegistro) {
-
+                    falloService.registrarIntentoFallido(ejecucionId, ex.getMessage());
+                } catch (RuntimeException errorRegistro) {
                     logger.error(
                             "No se pudo registrar el intento fallido de la obligación recurrente {}",
                             ejecucionId,
                             errorRegistro);
+                    if (usuarioId != null && sinFondos) {
+                        throw errorRegistro;
+                    }
                 }
-
-                logger.error(
-                        "Error al procesar la obligación recurrente {}. Se continuará con las siguientes.",
-                        ejecucionId,
-                        e);
+                if (sinFondos) {
+                    logger.info("La obligación de gasto {} queda pendiente por falta de fondos", ejecucionId);
+                    continue;
+                }
+                if (usuarioId != null) {
+                    throw ex;
+                }
+                logger.error("Error al ejecutar la obligación de gasto {}", ejecucionId, ex);
             }
         }
 

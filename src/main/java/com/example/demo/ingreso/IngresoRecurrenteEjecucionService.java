@@ -163,10 +163,15 @@ public class IngresoRecurrenteEjecucionService {
     public int generarObligaciones(LocalDate fechaActual) {
         int obligacionesCreadas = 0;
         for (Long usuarioId : ingresoRepository.buscarUsuariosConIngresosActivos()) {
-            obligacionesCreadas += transaccion.execute(
-                    estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+            obligacionesCreadas += generarObligaciones(usuarioId, fechaActual);
         }
         return obligacionesCreadas;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public int generarObligaciones(Long usuarioId, LocalDate fechaActual) {
+        return transaccion.execute(
+                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
     }
 
     private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
@@ -244,47 +249,38 @@ public class IngresoRecurrenteEjecucionService {
      */
     @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(LocalDate fechaActual) {
+        return procesarEjecucionesPendientes(null, fechaActual);
+    }
 
-        List<IngresoRecurrenteEjecucion> pendientes =
-                ejecucionRepository.buscarEjecucionesPendientes(
+    @Transactional(propagation = Propagation.NEVER)
+    public int procesarEjecucionesPendientes(Long usuarioId, LocalDate fechaActual) {
+        List<Long> pendientes =
+                ejecucionRepository.buscarIdsEjecucionesPendientes(
+                        usuarioId,
                         EstadoIngresoRecurrenteEjecucion.PENDIENTE,
                         fechaActual);
 
         int ejecucionesCorrectas = 0;
 
-        for (IngresoRecurrenteEjecucion ejecucion : pendientes) {
-
+        for (Long ejecucionId : pendientes) {
             try {
-
-                boolean ejecutada = intentoService.intentarEjecutar(
-                        ejecucion.getId(),
-                        fechaActual);
-
-                if (ejecutada) {
+                if (intentoService.intentarEjecutar(ejecucionId, fechaActual)) {
                     ejecucionesCorrectas++;
                 }
-
-            } catch (Exception ex) {
-
-                logger.error(
-                        "Error al ejecutar la obligación {} del ingreso recurrente {}",
-                        ejecucion.getId(),
-                        ejecucion.getIngresoRecurrente().getId(),
-                        ex);
-
+            } catch (RuntimeException ex) {
+                // El intento ya terminó su transacción. El registro de fallo usa otra.
                 try {
-
-                    falloService.registrarIntentoFallido(
-                            ejecucion.getId(),
-                            ex.getMessage());
-
-                } catch (Exception falloEx) {
-
+                    falloService.registrarIntentoFallido(ejecucionId, ex.getMessage());
+                } catch (RuntimeException falloEx) {
                     logger.error(
                             "No se pudo registrar el intento fallido de la obligación {}",
-                            ejecucion.getId(),
+                            ejecucionId,
                             falloEx);
                 }
+                if (usuarioId != null) {
+                    throw ex;
+                }
+                logger.error("Error al ejecutar la obligación de ingreso {}", ejecucionId, ex);
             }
         }
 
