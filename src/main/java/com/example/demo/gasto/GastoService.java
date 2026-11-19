@@ -4,6 +4,7 @@ package com.example.demo.gasto;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -53,11 +54,8 @@ public class GastoService {
     @Transactional(readOnly = true)
     public List<GastoResponse> listarGastos(Long usuarioId) {
 
-        return gastoRepository
-                .findAllByUsuario_IdAndActivoTrueOrderByFechaCreacionAsc(usuarioId)
-                .stream()
-                .map(this::convertirAResponse)
-                .toList();
+        return convertirListado(usuarioId,
+                gastoRepository.findAllByUsuario_IdAndActivoTrueOrderByFechaCreacionAsc(usuarioId));
     }
 
     @Transactional(readOnly = true)
@@ -68,12 +66,9 @@ public class GastoService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Sobre no encontrado"));
 
-        return gastoRepository
-                .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
-                        usuarioId, sobreId)
-                .stream()
-                .map(this::convertirAResponse)
-                .toList();
+        return convertirListado(usuarioId,
+                gastoRepository.findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
+                        usuarioId, sobreId));
     }
 
     @Transactional
@@ -106,7 +101,7 @@ public class GastoService {
 
         entityManager.refresh(guardado);
 
-        return convertirAResponse(guardado);
+        return convertirAResponse(guardado, null);
     }
 
     @Transactional
@@ -143,7 +138,7 @@ public class GastoService {
 
         GastoRecurrente actualizado = gastoRepository.save(gasto);
 
-        return convertirAResponse(actualizado);
+        return convertirConUltimoCargo(usuarioId, actualizado);
     }
 
     @Transactional(readOnly = true)
@@ -154,7 +149,7 @@ public class GastoService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Gasto no encontrado"));
 
-        return convertirAResponse(gasto);
+        return convertirConUltimoCargo(usuarioId, gasto);
     }
 
     @Transactional
@@ -171,7 +166,7 @@ public class GastoService {
 
         GastoRecurrente desactivado = gastoRepository.save(gasto);
 
-        return convertirAResponse(desactivado);
+        return convertirConUltimoCargo(usuarioId, desactivado);
     }
 
     @Transactional(readOnly = true)
@@ -208,7 +203,29 @@ public class GastoService {
                 .toList();
     }
 
-    private GastoResponse convertirAResponse(GastoRecurrente gasto) {
+    private List<GastoResponse> convertirListado(Long usuarioId, List<GastoRecurrente> gastos) {
+        if (gastos.isEmpty()) {
+            return List.of();
+        }
+
+        var ids = gastos.stream().map(GastoRecurrente::getId).toList();
+        var fechas = gastoRepository.buscarFechasUltimoCargo(usuarioId, ids).stream()
+                .collect(Collectors.toMap(GastoRepository.FechaUltimoCargo::getGastoId,
+                        GastoRepository.FechaUltimoCargo::getFecha));
+        return gastos.stream()
+                .map(gasto -> convertirAResponse(gasto, fechas.get(gasto.getId())))
+                .toList();
+    }
+
+    private GastoResponse convertirConUltimoCargo(Long usuarioId, GastoRecurrente gasto) {
+        LocalDate fecha = gastoRepository.buscarFechasUltimoCargo(usuarioId, List.of(gasto.getId())).stream()
+                .findFirst()
+                .map(GastoRepository.FechaUltimoCargo::getFecha)
+                .orElse(null);
+        return convertirAResponse(gasto, fecha);
+    }
+
+    private GastoResponse convertirAResponse(GastoRecurrente gasto, LocalDate ultimaEjecucion) {
 
         return new GastoResponse(
                 gasto.getId(),
@@ -218,7 +235,7 @@ public class GastoService {
                 gasto.getSobre().getId(),
                 gasto.getSobre().getNombre(),
                 gasto.isActivo(),
-                gasto.getUltimaEjecucion(),
+                ultimaEjecucion,
                 gasto.getFechaCreacion());
     }
 }

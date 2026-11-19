@@ -37,7 +37,7 @@ public class GastoRecurrente {
   @Column(name = "activo", nullable = false)
   private boolean activo = true;
 
-  @Column(name = "ultima_ejecucion")
+  @Column(name = "ultima_ejecucion", insertable = false, updatable = false)
   private LocalDate ultimaEjecucion;
 
   @Column(name = "fecha_creacion", nullable = false, insertable = false, updatable = false)
@@ -106,10 +106,6 @@ public class GastoRecurrente {
 
   public LocalDate getUltimaEjecucion() {
     return ultimaEjecucion;
-  }
-
-  public void setUltimaEjecucion(LocalDate ultimaEjecucion) {
-    this.ultimaEjecucion = ultimaEjecucion;
   }
 
   public LocalDateTime getFechaCreacion() {
