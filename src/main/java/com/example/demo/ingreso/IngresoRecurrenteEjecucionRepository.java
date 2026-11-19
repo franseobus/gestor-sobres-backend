@@ -15,6 +15,8 @@ import jakarta.persistence.LockModeType;
 public interface IngresoRecurrenteEjecucionRepository
         extends JpaRepository<IngresoRecurrenteEjecucion, Long> {
 
+    boolean existsByMovimiento_Id(Long id);
+
     Optional<IngresoRecurrenteEjecucion>
             findByIngresoRecurrente_IdAndPeriodo(
                     Long ingresoRecurrenteId,

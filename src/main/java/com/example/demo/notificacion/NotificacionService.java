@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -71,6 +72,30 @@ public class NotificacionService {
         notificacionRepository.save(notificacion);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrarRevision(GastoRecurrenteEjecucion ejecucion) {
+        Notificacion notificacion = nuevaRevision();
+        notificacion.setUsuario(ejecucion.getGastoRecurrente().getUsuario());
+        notificacion.setEjecucionGasto(ejecucion);
+        notificacionRepository.save(notificacion);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrarRevision(IngresoRecurrenteEjecucion ejecucion) {
+        Notificacion notificacion = nuevaRevision();
+        notificacion.setUsuario(ejecucion.getIngresoRecurrente().getUsuario());
+        notificacion.setEjecucionIngreso(ejecucion);
+        notificacionRepository.save(notificacion);
+    }
+
+    private Notificacion nuevaRevision() {
+        Notificacion notificacion = new Notificacion();
+        notificacion.setTipo(TipoNotificacion.OBLIGACION_RECURRENTE_REVISION);
+        notificacion.setTitulo("Obligación recurrente para revisión");
+        notificacion.setMensaje("Los datos de la obligación no permiten acreditar su ejecución.");
+        return notificacion;
+    }
+
     @Transactional(readOnly = true)
     public List<NotificacionResponse> consultarNotificaciones(
             Long usuarioId) {
@@ -113,7 +138,7 @@ public class NotificacionService {
             return new NotificacionResponse(
                     notificacion.getId(),
                     notificacion.getEjecucionGasto().getId(),
-                    notificacion.getIntentoGasto().getId(),
+                    notificacion.getIntentoGasto() == null ? null : notificacion.getIntentoGasto().getId(),
                     notificacion.getEjecucionGasto().getNombre(),
                     "GASTO",
                     notificacion.getTipo(),
@@ -128,7 +153,7 @@ public class NotificacionService {
         return new NotificacionResponse(
                 notificacion.getId(),
                 notificacion.getEjecucionIngreso().getId(),
-                notificacion.getIntentoIngreso().getId(),
+                notificacion.getIntentoIngreso() == null ? null : notificacion.getIntentoIngreso().getId(),
                 notificacion.getEjecucionIngreso().getNombre(),
                 "INGRESO",
                 notificacion.getTipo(),

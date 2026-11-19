@@ -1,6 +1,8 @@
 
 package com.example.demo.gasto;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,7 @@ public class GastoService {
     private final EntityManager entityManager;
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
     private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
+    private final GastoRecurrenteEjecucionService ejecuciones;
 
     public GastoService(
             GastoRepository gastoRepository,
@@ -35,7 +38,8 @@ public class GastoService {
             EntityManager entityManager,
             SobreRepository sobreRepository,
             GastoRecurrenteEjecucionIntentoRepository intentoRepository,
-            ValidadorPresupuestoSobre validadorPresupuestoSobre) {
+            ValidadorPresupuestoSobre validadorPresupuestoSobre,
+            GastoRecurrenteEjecucionService ejecuciones) {
 
         this.gastoRepository = gastoRepository;
         this.bloqueoFinanciero = bloqueoFinanciero;
@@ -43,6 +47,7 @@ public class GastoService {
         this.sobreRepository = sobreRepository;
         this.intentoRepository = intentoRepository;
         this.validadorPresupuestoSobre = validadorPresupuestoSobre;
+        this.ejecuciones = ejecuciones;
     }
 
     @Transactional(readOnly = true)
@@ -127,6 +132,10 @@ public class GastoService {
                 gastoId,
                 request.importe());
 
+        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
+        ejecuciones.materializarVencidas(gasto, hoy);
+        gasto.iniciarVigenciaDeCambios(hoy.plusDays(1));
+
         gasto.setNombre(request.nombre());
         gasto.setImporte(request.importe());
         gasto.setDiaMes(request.diaMes());
@@ -157,6 +166,7 @@ public class GastoService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Gasto no encontrado"));
 
+        ejecuciones.materializarVencidas(gasto, LocalDate.now(ZoneId.of("Europe/Madrid")));
         gasto.setActivo(false);
 
         GastoRecurrente desactivado = gastoRepository.save(gasto);

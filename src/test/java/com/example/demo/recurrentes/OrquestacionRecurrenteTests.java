@@ -271,8 +271,8 @@ class OrquestacionRecurrenteTests {
 
     var recuperado = leerEstado(afectado.usuario());
     assertThat(recuperado.movimientos()).containsExactly(ingresoMensual(DIA_UNO), gastoPrevio,
-        new Apunte(afectado.sobre(), "GASTO", nombreFallido, monto("30"), DIA_DOS),
-        new Apunte(afectado.sobre(), "GASTO", nombrePosterior, monto("10"), DIA_DOS));
+        new Apunte(afectado.sobre(), "GASTO", nombreFallido, monto("30"), DIA_UNO),
+        new Apunte(afectado.sobre(), "GASTO", nombrePosterior, monto("10"), DIA_UNO));
     assertThat(recuperado.asignaciones()).isEqualTo(estado.asignaciones());
     assertThat(recuperado.obligaciones()).containsExactlyInAnyOrder(
         ejecutada("INGRESO", "Ingreso mensual", 1), ejecutada("GASTO", "Gasto mensual", 1),
@@ -337,7 +337,7 @@ class OrquestacionRecurrenteTests {
     ejecutarCiclo(DIA_DOS, true);
 
     var recuperado = leerEstado(usuario);
-    assertThat(recuperado.movimientos()).containsExactly(ingresoMensual(DIA_DOS));
+    assertThat(recuperado.movimientos()).containsExactly(ingresoMensual(DIA_UNO));
     assertThat(recuperado.asignaciones()).containsExactly(mensual(sobre, "60", DIA_DOS));
     assertThat(recuperado.obligaciones()).containsExactly(ejecutada("INGRESO", "Ingreso mensual", 2));
     assertThat(recuperado.intentos()).containsExactly(new Intento("INGRESO", "Ingreso mensual", "FALLIDO", FALLO_INGRESO),
@@ -723,8 +723,8 @@ class OrquestacionRecurrenteTests {
       List<Intento> intentosEsperados, List<Aviso> avisosEsperados) {
     var estado = leerEstado(datos.usuario());
     assertAll("ciclo del usuario " + datos.usuario(),
-        () -> assertThat(estado.movimientos()).containsExactly(ingresoMensual(fecha),
-            new Apunte(datos.sobre(), "GASTO", "Gasto mensual", monto("20"), fecha)),
+        () -> assertThat(estado.movimientos()).containsExactly(ingresoMensual(DIA_UNO),
+            new Apunte(datos.sobre(), "GASTO", "Gasto mensual", monto("20"), DIA_UNO)),
         () -> assertThat(estado.asignaciones()).containsExactly(mensual(datos.sobre(), "60", fecha)),
         () -> assertThat(estado.obligaciones()).containsExactlyInAnyOrder(
             ejecutada("INGRESO", "Ingreso mensual", intentosIngreso), ejecutada("GASTO", "Gasto mensual", 1)),

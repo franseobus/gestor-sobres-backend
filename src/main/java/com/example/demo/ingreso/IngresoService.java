@@ -149,6 +149,9 @@ public class IngresoService {
                 ingresosProyectados,
                 request.reduccionesPresupuesto());
 
+        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
+        ejecucionService.materializarVencidas(ingreso, hoy);
+        ingreso.iniciarVigenciaDeCambios(hoy.plusDays(1));
         ingreso.setNombre(request.nombre());
         ingreso.setImporte(request.importe());
 
@@ -204,6 +207,7 @@ public class IngresoService {
                 ingresosProyectados,
                 request.reduccionesPresupuesto());
 
+        ejecucionService.materializarVencidas(ingreso, LocalDate.now(ZoneId.of("Europe/Madrid")));
         ingreso.setActivo(false);
 
         IngresoRecurrente desactivado = ingresoRepository.save(ingreso);

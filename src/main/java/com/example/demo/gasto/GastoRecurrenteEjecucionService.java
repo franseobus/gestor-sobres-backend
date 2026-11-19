@@ -69,62 +69,71 @@ public class GastoRecurrenteEjecucionService {
 
         int obligacionesCreadas = 0;
 
-        YearMonth mesActual = YearMonth.from(fechaActual);
-
         for (GastoRecurrente gasto : gastos) {
+            obligacionesCreadas += generarVencidas(gasto, fechaActual);
+        }
 
-            LocalDateTime fechaCreacion = gasto.getFechaCreacion();
+        return obligacionesCreadas;
+    }
 
-            if (fechaCreacion == null) {
+    /** Materializa los vencimientos de la configuración bajo el bloqueo financiero del llamador. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void materializarVencidas(GastoRecurrente gasto, LocalDate fechaActual) {
+        generarVencidas(gasto, fechaActual);
+    }
+
+    private int generarVencidas(GastoRecurrente gasto, LocalDate fechaActual) {
+        LocalDate inicio = gasto.inicioDeVencimientosAcreditado();
+        if (!gasto.isActivo() || inicio == null) {
+            return 0;
+        }
+
+        YearMonth mesActual = YearMonth.from(fechaActual);
+        int obligacionesCreadas = 0;
+
+        YearMonth primerMes = YearMonth.from(inicio);
+
+        for (YearMonth periodo = primerMes;
+                !periodo.isAfter(mesActual);
+                periodo = periodo.plusMonths(1)) {
+
+            LocalDate fechaProgramada =
+                    calcularFechaProgramada(periodo, gasto.getDiaMes());
+
+            if (fechaProgramada.isBefore(inicio)) {
                 continue;
             }
 
-            LocalDate diaCreacion = fechaCreacion.toLocalDate();
-
-            YearMonth primerMes = YearMonth.from(diaCreacion);
-
-            for (YearMonth periodo = primerMes;
-                    !periodo.isAfter(mesActual);
-                    periodo = periodo.plusMonths(1)) {
-
-                LocalDate fechaProgramada =
-                        calcularFechaProgramada(periodo, gasto.getDiaMes());
-
-                if (fechaProgramada.isBefore(diaCreacion)) {
-                    continue;
-                }
-
-                if (fechaProgramada.isAfter(fechaActual)) {
-                    continue;
-                }
-
-                boolean yaExiste = ejecucionRepository
-                        .findByGastoRecurrente_IdAndPeriodo(
-                                gasto.getId(),
-                                periodo.atDay(1))
-                        .isPresent();
-
-                if (yaExiste) {
-                    continue;
-                }
-
-                GastoRecurrenteEjecucion ejecucion =
-                        new GastoRecurrenteEjecucion();
-
-                ejecucion.setGastoRecurrente(gasto);
-                ejecucion.setPeriodo(periodo.atDay(1));
-                ejecucion.setFechaProgramada(fechaProgramada);
-                ejecucion.setNombre(gasto.getNombre());
-                ejecucion.setImporte(gasto.getImporte());
-                ejecucion.setSobre(gasto.getSobre());
-                ejecucion.setEstado(
-                        EstadoGastoRecurrenteEjecucion.PENDIENTE);
-                ejecucion.setNumeroIntentos(0);
-
-                ejecucionRepository.save(ejecucion);
-
-                obligacionesCreadas++;
+            if (fechaProgramada.isAfter(fechaActual)) {
+                continue;
             }
+
+            boolean yaExiste = ejecucionRepository
+                    .findByGastoRecurrente_IdAndPeriodo(
+                            gasto.getId(),
+                            periodo.atDay(1))
+                    .isPresent();
+
+            if (yaExiste) {
+                continue;
+            }
+
+            GastoRecurrenteEjecucion ejecucion =
+                    new GastoRecurrenteEjecucion();
+
+            ejecucion.setGastoRecurrente(gasto);
+            ejecucion.setPeriodo(periodo.atDay(1));
+            ejecucion.setFechaProgramada(fechaProgramada);
+            ejecucion.setNombre(gasto.getNombre());
+            ejecucion.setImporte(gasto.getImporte());
+            ejecucion.setSobre(gasto.getSobre());
+            ejecucion.setEstado(
+                    EstadoGastoRecurrenteEjecucion.PENDIENTE);
+            ejecucion.setNumeroIntentos(0);
+
+            ejecucionRepository.save(ejecucion);
+
+            obligacionesCreadas++;
         }
 
         return obligacionesCreadas;

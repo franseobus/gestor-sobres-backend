@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import com.example.demo.recurrente.OrigenVigencia;
 import com.example.demo.usuario.Usuario;
 
 @Entity
@@ -36,6 +37,13 @@ public class IngresoRecurrente {
 
   @Column(name = "fecha_creacion", nullable = false, insertable = false, updatable = false)
   private LocalDateTime fechaCreacion;
+
+  @Column(name = "vencimientos_desde")
+  private LocalDate vencimientosDesde;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "origen_vigencia", nullable = false)
+  private OrigenVigencia origenVigencia = OrigenVigencia.ALTA;
 
   public IngresoRecurrente() {}
 
@@ -93,5 +101,16 @@ public class IngresoRecurrente {
 
   public LocalDateTime getFechaCreacion() {
     return fechaCreacion;
+  }
+
+  public LocalDate inicioDeVencimientosAcreditado() {
+    return origenVigencia.inicioAcreditado(fechaCreacion, vencimientosDesde);
+  }
+
+  public void iniciarVigenciaDeCambios(LocalDate desde) {
+    if (vencimientosDesde == null || desde.isAfter(vencimientosDesde)) {
+      vencimientosDesde = desde;
+    }
+    origenVigencia = OrigenVigencia.CAMBIO;
   }
 }

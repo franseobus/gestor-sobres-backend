@@ -78,6 +78,8 @@ class CicloRecurrenteConcurrenteTests {
         sobre, new BigDecimal("20"), "Retirada de preparación"));
     Long gasto = crearGasto(usuario, sobre, "Recurrente concurrente", "60");
     LocalDate periodo = YearMonth.now().minusMonths(1).atDay(1);
+    jdbc.sql("UPDATE gastos_recurrentes SET fecha_creacion = :creacion WHERE id = :gasto")
+        .param("creacion", periodo.minusDays(1)).param("gasto", gasto).update();
     Long obligacion = crearObligacionDePrueba(gasto, sobre, periodo);
     String error = "Fallo sintético al registrar el intento exitoso";
     var finalizacion = new CompletableFuture<Integer>();

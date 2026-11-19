@@ -91,7 +91,7 @@ public class IngresoRecurrenteEjecucionService {
 
         ejecucion.setIngresoRecurrente(ingreso);
         ejecucion.setPeriodo(periodo);
-        ejecucion.setFechaProgramada(periodo);
+        ejecucion.setFechaProgramada(fechaActual);
         ejecucion.setNombre(ingreso.getNombre());
         ejecucion.setImporte(ingreso.getImporte());
         ejecucion.setEstado(
@@ -181,60 +181,69 @@ public class IngresoRecurrenteEjecucionService {
 
         int obligacionesCreadas = 0;
 
-        YearMonth mesActual = YearMonth.from(fechaActual);
-
         for (IngresoRecurrente ingreso : ingresos) {
+            obligacionesCreadas += generarVencidas(ingreso, fechaActual);
+        }
 
-            LocalDateTime fechaCreacion = ingreso.getFechaCreacion();
+        return obligacionesCreadas;
+    }
 
-            if (fechaCreacion == null) {
+    /** Materializa los vencimientos de la configuración bajo el bloqueo financiero del llamador. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void materializarVencidas(IngresoRecurrente ingreso, LocalDate fechaActual) {
+        generarVencidas(ingreso, fechaActual);
+    }
+
+    private int generarVencidas(IngresoRecurrente ingreso, LocalDate fechaActual) {
+        LocalDate inicio = ingreso.inicioDeVencimientosAcreditado();
+        if (!ingreso.isActivo() || inicio == null) {
+            return 0;
+        }
+
+        YearMonth mesActual = YearMonth.from(fechaActual);
+        int obligacionesCreadas = 0;
+
+        YearMonth primerMes = YearMonth.from(inicio);
+
+        for (YearMonth periodo = primerMes;
+                !periodo.isAfter(mesActual);
+                periodo = periodo.plusMonths(1)) {
+
+            LocalDate fechaProgramada = periodo.atDay(1);
+
+            if (fechaProgramada.isBefore(inicio)) {
                 continue;
             }
 
-            LocalDate diaCreacion = fechaCreacion.toLocalDate();
-
-            YearMonth primerMes = YearMonth.from(diaCreacion);
-
-            for (YearMonth periodo = primerMes;
-                    !periodo.isAfter(mesActual);
-                    periodo = periodo.plusMonths(1)) {
-
-                LocalDate fechaProgramada = periodo.atDay(1);
-
-                if (fechaProgramada.isBefore(diaCreacion)) {
-                    continue;
-                }
-
-                if (fechaProgramada.isAfter(fechaActual)) {
-                    continue;
-                }
-
-                boolean yaExiste = ejecucionRepository
-                        .findByIngresoRecurrente_IdAndPeriodo(
-                                ingreso.getId(),
-                                periodo.atDay(1))
-                        .isPresent();
-
-                if (yaExiste) {
-                    continue;
-                }
-
-                IngresoRecurrenteEjecucion ejecucion =
-                        new IngresoRecurrenteEjecucion();
-
-                ejecucion.setIngresoRecurrente(ingreso);
-                ejecucion.setPeriodo(periodo.atDay(1));
-                ejecucion.setFechaProgramada(fechaProgramada);
-                ejecucion.setNombre(ingreso.getNombre());
-                ejecucion.setImporte(ingreso.getImporte());
-                ejecucion.setEstado(
-                        EstadoIngresoRecurrenteEjecucion.PENDIENTE);
-                ejecucion.setNumeroIntentos(0);
-
-                ejecucionRepository.save(ejecucion);
-
-                obligacionesCreadas++;
+            if (fechaProgramada.isAfter(fechaActual)) {
+                continue;
             }
+
+            boolean yaExiste = ejecucionRepository
+                    .findByIngresoRecurrente_IdAndPeriodo(
+                            ingreso.getId(),
+                            periodo.atDay(1))
+                    .isPresent();
+
+            if (yaExiste) {
+                continue;
+            }
+
+            IngresoRecurrenteEjecucion ejecucion =
+                    new IngresoRecurrenteEjecucion();
+
+            ejecucion.setIngresoRecurrente(ingreso);
+            ejecucion.setPeriodo(periodo.atDay(1));
+            ejecucion.setFechaProgramada(fechaProgramada);
+            ejecucion.setNombre(ingreso.getNombre());
+            ejecucion.setImporte(ingreso.getImporte());
+            ejecucion.setEstado(
+                    EstadoIngresoRecurrenteEjecucion.PENDIENTE);
+            ejecucion.setNumeroIntentos(0);
+
+            ejecucionRepository.save(ejecucion);
+
+            obligacionesCreadas++;
         }
 
         ejecucionRepository.flush();

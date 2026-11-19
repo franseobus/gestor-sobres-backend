@@ -2,7 +2,6 @@ package com.example.demo.movimiento;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,8 +14,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.demo.exception.CoberturaInsuficienteException;
 import com.example.demo.exception.SobreDisponibleCoberturaResponse;
+import com.example.demo.gasto.EstadoGastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrente;
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
+import com.example.demo.ingreso.EstadoIngresoRecurrenteEjecucion;
 import com.example.demo.ingreso.IngresoRecurrente;
 import com.example.demo.ingreso.IngresoRecurrenteEjecucion;
 import com.example.demo.movimiento.dto.CoberturaMovimientoRequest;
@@ -24,6 +25,8 @@ import com.example.demo.movimiento.dto.MovimientoRequest;
 import com.example.demo.movimiento.dto.MovimientoResponse;
 import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
+import com.example.demo.recurrente.BloqueoEjecucionRecurrente;
+import com.example.demo.recurrente.EvidenciaRecurrencia;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.ValidadorSobreActivo;
@@ -43,6 +46,7 @@ public class MovimientoService {
     private final AsignacionMensualService asignacionMensualService;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final BloqueoEjecucionRecurrente bloqueoEjecucion;
 
     public MovimientoService(
             MovimientoRepository movimientoRepository,
@@ -51,7 +55,8 @@ public class MovimientoService {
             EntityManager entityManager,
             AsignacionMensualService asignacionMensualService,
             MovimientoPresupuestoService movimientoPresupuestoService,
-            BloqueoFinancieroUsuario bloqueoFinanciero) {
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            BloqueoEjecucionRecurrente bloqueoEjecucion) {
 
         this.movimientoRepository = movimientoRepository;
         this.usuarioRepository = usuarioRepository;
@@ -60,6 +65,7 @@ public class MovimientoService {
         this.asignacionMensualService = asignacionMensualService;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
         this.bloqueoFinanciero = bloqueoFinanciero;
+        this.bloqueoEjecucion = bloqueoEjecucion;
     }
 
     @Transactional(readOnly = true)
@@ -528,67 +534,29 @@ public class MovimientoService {
     }
 
     /**
-     * Registra un ingreso recurrente generado a partir de su configuración.
-     *
-     * Se conserva temporalmente para el flujo de creación actual de ingresos.
-     */
-    @Transactional
-    public boolean registrarEjecucionIngresoRecurrente(
-            IngresoRecurrente ingreso,
-            LocalDate fechaEjecucion) {
-
-        Long usuarioId = ingreso.getUsuario().getId();
-        bloqueoFinanciero.bloquear(usuarioId);
-
-        LocalDate periodo = YearMonth.from(fechaEjecucion).atDay(1);
-
-        boolean yaExiste = movimientoRepository
-                .existsByIngresoRecurrente_IdAndPeriodoRecurrente(
-                        ingreso.getId(), periodo);
-
-        if (yaExiste) {
-            return false;
-        }
-
-        Movimiento movimiento = new Movimiento();
-
-        movimiento.setUsuario(ingreso.getUsuario());
-        movimiento.setTipo(TipoMovimiento.INGRESO);
-        movimiento.setConcepto(ingreso.getNombre());
-        movimiento.setImporte(ingreso.getImporte());
-        movimiento.setFecha(fechaEjecucion);
-
-        movimiento.setIngresoRecurrente(ingreso);
-        movimiento.setPeriodoRecurrente(periodo);
-
-        movimientoRepository.save(movimiento);
-
-        entityManager.flush();
-
-        asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
-
-        return true;
-    }
-
-    /**
      * Registra el movimiento económico correspondiente a una obligación
      * de ingreso recurrente.
      *
      * Utiliza el nombre y el importe históricos de la obligación.
      * No procesa las asignaciones mensuales.
      *
-     * @param ejecucion obligación que se va a ejecutar
-     * @param fechaEjecucion fecha real del movimiento
-     * @return true si se ha registrado el movimiento; false si ya existía
+     * @param solicitada referencia a la obligación que se va a ejecutar
+     * @return true si se ha registrado el movimiento
      */
     @Transactional
     public boolean registrarEjecucionIngresoRecurrente(
-            IngresoRecurrenteEjecucion ejecucion,
-            LocalDate fechaEjecucion) {
+            IngresoRecurrenteEjecucion solicitada) {
 
+        var persistida = bloqueoEjecucion.bloquearIngreso(solicitada.getId());
+        if (persistida.isEmpty()) {
+            return false;
+        }
+        IngresoRecurrenteEjecucion ejecucion = persistida.get();
+        if (ejecucion.getEstado() != EstadoIngresoRecurrenteEjecucion.PENDIENTE
+                || !EvidenciaRecurrencia.snapshotValido(ejecucion)) {
+            return false;
+        }
         IngresoRecurrente ingreso = ejecucion.getIngresoRecurrente();
-
-        bloqueoFinanciero.bloquear(ingreso.getUsuario().getId());
 
         LocalDate periodo = ejecucion.getPeriodo();
 
@@ -607,7 +575,7 @@ public class MovimientoService {
         movimiento.setTipo(TipoMovimiento.INGRESO);
         movimiento.setConcepto(ejecucion.getNombre());
         movimiento.setImporte(ejecucion.getImporte());
-        movimiento.setFecha(fechaEjecucion);
+        movimiento.setFecha(ejecucion.getFechaProgramada());
 
         movimiento.setIngresoRecurrente(ingreso);
         movimiento.setPeriodoRecurrente(periodo);
@@ -621,13 +589,19 @@ public class MovimientoService {
 
     @Transactional
     public boolean registrarEjecucionGastoRecurrente(
-            GastoRecurrenteEjecucion ejecucion,
-            LocalDate fechaEjecucion) {
+            GastoRecurrenteEjecucion solicitada) {
 
+        var persistida = bloqueoEjecucion.bloquearGasto(solicitada.getId());
+        if (persistida.isEmpty()) {
+            return false;
+        }
+        GastoRecurrenteEjecucion ejecucion = persistida.get();
+        if (ejecucion.getEstado() != EstadoGastoRecurrenteEjecucion.PENDIENTE
+                || !EvidenciaRecurrencia.snapshotValido(ejecucion)) {
+            return false;
+        }
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
-
         Long usuarioId = gasto.getUsuario().getId();
-        bloqueoFinanciero.bloquear(usuarioId);
 
         LocalDate periodo = ejecucion.getPeriodo();
 
@@ -642,11 +616,6 @@ public class MovimientoService {
 
         Sobre sobre = ejecucion.getSobre();
 
-        if (sobre == null) {
-            throw new IllegalStateException(
-                    "La obligación recurrente no tiene un sobre asociado.");
-        }
-
         if (!sobre.isActivo()) {
             throw new IllegalStateException(
                     "No se puede ejecutar una obligación de un sobre desactivado.");
@@ -656,7 +625,7 @@ public class MovimientoService {
                 ejecucion.getNombre(),
                 ejecucion.getImporte(),
                 TipoMovimiento.GASTO,
-                fechaEjecucion,
+                ejecucion.getFechaProgramada(),
                 sobre.getId(),
                 List.of());
 
@@ -672,7 +641,7 @@ public class MovimientoService {
         movimiento.setTipo(TipoMovimiento.GASTO);
         movimiento.setConcepto(ejecucion.getNombre());
         movimiento.setImporte(ejecucion.getImporte());
-        movimiento.setFecha(fechaEjecucion);
+        movimiento.setFecha(ejecucion.getFechaProgramada());
 
         movimiento.setGastoRecurrente(gasto);
         movimiento.setPeriodoRecurrente(periodo);

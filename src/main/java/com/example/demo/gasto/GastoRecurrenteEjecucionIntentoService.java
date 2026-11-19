@@ -3,7 +3,6 @@ package com.example.demo.gasto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,7 +12,8 @@ import com.example.demo.movimiento.MovimientoRepository;
 import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
-import com.example.demo.usuario.BloqueoFinancieroUsuario;
+import com.example.demo.recurrente.BloqueoEjecucionRecurrente;
+import com.example.demo.recurrente.EvidenciaRecurrencia;
 
 import jakarta.persistence.EntityManager;
 
@@ -25,7 +25,7 @@ public class GastoRecurrenteEjecucionIntentoService {
     private final MovimientoService movimientoService;
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
     private final NotificacionService notificacionService;
-    private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final BloqueoEjecucionRecurrente bloqueoEjecucion;
     private final EntityManager entityManager;
 
     public GastoRecurrenteEjecucionIntentoService(
@@ -34,7 +34,7 @@ public class GastoRecurrenteEjecucionIntentoService {
             MovimientoService movimientoService,
             GastoRecurrenteEjecucionIntentoRepository intentoRepository,
             NotificacionService notificacionService,
-            BloqueoFinancieroUsuario bloqueoFinanciero,
+            BloqueoEjecucionRecurrente bloqueoEjecucion,
             EntityManager entityManager) {
 
         this.ejecucionRepository = ejecucionRepository;
@@ -42,7 +42,7 @@ public class GastoRecurrenteEjecucionIntentoService {
         this.movimientoService = movimientoService;
         this.intentoRepository = intentoRepository;
         this.notificacionService = notificacionService;
-        this.bloqueoFinanciero = bloqueoFinanciero;
+        this.bloqueoEjecucion = bloqueoEjecucion;
         this.entityManager = entityManager;
     }
 
@@ -51,25 +51,23 @@ public class GastoRecurrenteEjecucionIntentoService {
             Long ejecucionId,
             LocalDate fechaEjecucion) {
 
-        Optional<Long> usuarioId = ejecucionRepository.buscarUsuarioId(ejecucionId);
-        if (usuarioId.isEmpty()) {
+        var bloqueada = bloqueoEjecucion.bloquearGasto(ejecucionId);
+        if (bloqueada.isEmpty()) {
             return false;
         }
-        bloqueoFinanciero.bloquear(usuarioId.get());
-
-        Optional<GastoRecurrenteEjecucion> resultado =
-                ejecucionRepository.buscarPorIdConBloqueo(ejecucionId);
-
-        if (resultado.isEmpty()) {
-            return false;
-        }
-
-        GastoRecurrenteEjecucion ejecucion = resultado.get();
-        // La consulta con bloqueo puede devolver una instancia ya gestionada por JPA.
-        entityManager.refresh(ejecucion);
+        GastoRecurrenteEjecucion ejecucion = bloqueada.get();
 
         if (ejecucion.getEstado()
                 != EstadoGastoRecurrenteEjecucion.PENDIENTE) {
+            return false;
+        }
+
+        if (!EvidenciaRecurrencia.snapshotValido(ejecucion)) {
+            enviarARevision(ejecucion);
+            return false;
+        }
+
+        if (ejecucion.getFechaProgramada().isAfter(fechaEjecucion)) {
             return false;
         }
 
@@ -81,28 +79,25 @@ public class GastoRecurrenteEjecucionIntentoService {
         LocalDateTime ahora = LocalDateTime.now();
 
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
-        if (ejecucion.getSobre() != null) {
-            entityManager.refresh(ejecucion.getSobre());
+        var previo = movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
+                gasto.getId(), ejecucion.getPeriodo());
+        Movimiento movimiento;
+        if (previo.isPresent()) {
+            movimiento = previo.get();
+            entityManager.refresh(movimiento);
+            if (!EvidenciaRecurrencia.concuerda(ejecucion, movimiento, fechaEjecucion)
+                    || bloqueoEjecucion.movimientoYaVinculado(movimiento.getId())) {
+                enviarARevision(ejecucion);
+                return false;
+            }
+        } else {
+            if (!movimientoService.registrarEjecucionGastoRecurrente(ejecucion)) {
+                return false;
+            }
+            movimiento = movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
+                    gasto.getId(), ejecucion.getPeriodo()).orElseThrow(() -> new IllegalStateException(
+                            "No se encontró el movimiento de la ejecución recurrente."));
         }
-
-        movimientoService.registrarEjecucionGastoRecurrente(
-                ejecucion,
-                fechaEjecucion
-        );
-
-        Optional<Movimiento> movimientoEncontrado =
-                movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
-                        gasto.getId(),
-                        ejecucion.getPeriodo()
-                );
-
-        if (movimientoEncontrado.isEmpty()) {
-            throw new IllegalStateException(
-                    "No se encontró el movimiento de la ejecución del gasto recurrente."
-            );
-        }
-
-        Movimiento movimiento = movimientoEncontrado.get();
 
         ejecucion.setMovimiento(movimiento);
         ejecucion.setEstado(
@@ -165,5 +160,9 @@ public class GastoRecurrenteEjecucionIntentoService {
         }
 
         return true;
+    }
+    private void enviarARevision(GastoRecurrenteEjecucion ejecucion) {
+        ejecucion.setEstado(EstadoGastoRecurrenteEjecucion.PENDIENTE_REVISION);
+        notificacionService.registrarRevision(ejecucion);
     }
 }

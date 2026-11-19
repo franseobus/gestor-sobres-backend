@@ -2,7 +2,9 @@
 package com.example.demo.sobre;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -14,13 +16,16 @@ import com.example.demo.gasto.EstadoGastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrente;
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrenteEjecucionRepository;
+import com.example.demo.gasto.GastoRecurrenteEjecucionService;
 import com.example.demo.gasto.GastoRepository;
 import com.example.demo.ingreso.IngresoRepository;
+import com.example.demo.movimiento.MovimientoRepository;
 import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService;
 import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
+import com.example.demo.recurrente.EvidenciaRecurrencia;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.sobre.dto.SobreResponse;
@@ -38,6 +43,8 @@ public class SobreService {
     private final AsignacionMensualService asignacionMensualService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
+    private final GastoRecurrenteEjecucionService ejecucionesGasto;
+    private final MovimientoRepository movimientoRepository;
 
     public SobreService(
             SobreRepository sobreRepository,
@@ -47,7 +54,9 @@ public class SobreService {
             GastoRecurrenteEjecucionRepository ejecucionRepository,
             AsignacionMensualService asignacionMensualService,
             BloqueoFinancieroUsuario bloqueoFinanciero,
-            ValidadorPresupuestoSobre validadorPresupuestoSobre) {
+            ValidadorPresupuestoSobre validadorPresupuestoSobre,
+            GastoRecurrenteEjecucionService ejecucionesGasto,
+            MovimientoRepository movimientoRepository) {
 
         this.sobreRepository = sobreRepository;
         this.ingresoRepository = ingresoRepository;
@@ -57,6 +66,8 @@ public class SobreService {
         this.asignacionMensualService = asignacionMensualService;
         this.bloqueoFinanciero = bloqueoFinanciero;
         this.validadorPresupuestoSobre = validadorPresupuestoSobre;
+        this.ejecucionesGasto = ejecucionesGasto;
+        this.movimientoRepository = movimientoRepository;
     }
 
     @Transactional(readOnly = true)
@@ -202,10 +213,8 @@ public class SobreService {
                 .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
                         usuarioId, sobreId);
 
-        // 2. Impedimos que se generen nuevas obligaciones.
-        gastosActivos.forEach(gasto -> gasto.setActivo(false));
-
-        gastoRepository.saveAll(gastosActivos);
+        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
+        gastosActivos.forEach(gasto -> ejecucionesGasto.materializarVencidas(gasto, hoy));
 
         // 3. Cancelamos las obligaciones que todavía estén pendientes.
         cancelarObligacionesPendientes(usuarioId, sobreId);
@@ -233,6 +242,8 @@ public class SobreService {
         }
 
         // 6. Marcamos el sobre como desactivado.
+        gastosActivos.forEach(gasto -> gasto.setActivo(false));
+        gastoRepository.saveAll(gastosActivos);
         sobre.setActivo(false);
 
         Sobre sobreDesactivado = sobreRepository.save(sobre);
@@ -250,15 +261,19 @@ public class SobreService {
 
         List<GastoRecurrenteEjecucion> obligacionesPendientes =
                 ejecucionRepository
-                        .findAllBySobre_IdAndGastoRecurrente_Usuario_IdAndEstado(
+                        .findAllBySobre_IdAndGastoRecurrente_Usuario_IdAndEstadoIn(
                                 sobreId,
                                 usuarioId,
-                                EstadoGastoRecurrenteEjecucion.PENDIENTE);
+                                List.of(EstadoGastoRecurrenteEjecucion.PENDIENTE,
+                                        EstadoGastoRecurrenteEjecucion.PENDIENTE_REVISION));
 
         LocalDateTime fechaCancelacion = LocalDateTime.now();
 
         for (GastoRecurrenteEjecucion ejecucion : obligacionesPendientes) {
-
+            if (ejecucion.getEstado() == EstadoGastoRecurrenteEjecucion.PENDIENTE_REVISION
+                    && hayEvidenciaDeOtroSobre(ejecucion)) {
+                continue;
+            }
             ejecucion.setEstado(
                     EstadoGastoRecurrenteEjecucion.CANCELADO);
 
@@ -266,6 +281,18 @@ public class SobreService {
         }
 
         ejecucionRepository.saveAll(obligacionesPendientes);
+    }
+
+    private boolean hayEvidenciaDeOtroSobre(GastoRecurrenteEjecucion ejecucion) {
+        if (ejecucion.getMovimiento() != null
+                && !EvidenciaRecurrencia.mismoSobre(ejecucion, ejecucion.getMovimiento())) {
+            return true;
+        }
+        return movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
+                        ejecucion.getGastoRecurrente().getId(), ejecucion.getPeriodo())
+                .filter(movimiento -> EvidenciaRecurrencia.acreditaOrigen(ejecucion, movimiento))
+                .filter(movimiento -> !EvidenciaRecurrencia.mismoSobre(ejecucion, movimiento))
+                .isPresent();
     }
 
     /**

@@ -408,7 +408,7 @@ class AltaIngresoRecurrenteTests {
   private static void comprobarObligacionPendiente(Map<String, Object> fila, Object ingresoId, int intentos,
       String error) {
     assertThat(fila).containsEntry("ingreso_recurrente_id", ingresoId).containsEntry("periodo", PERIODO)
-        .containsEntry("fecha_programada", PERIODO).containsEntry("nombre", NOMBRE).containsEntry("importe", IMPORTE)
+        .containsEntry("fecha_programada", ALTA).containsEntry("nombre", NOMBRE).containsEntry("importe", IMPORTE)
         .containsEntry("estado", "PENDIENTE").containsEntry("numero_intentos", intentos)
         .containsEntry("ultimo_error", error).containsEntry("movimiento_id", null).containsEntry("fecha_ejecucion", null);
   }
@@ -419,7 +419,7 @@ class AltaIngresoRecurrenteTests {
     assertThat(estado.movimientos()).singleElement().satisfies(fila ->
         assertThat(fila).containsEntry("ingreso_recurrente_id", ingresoId).containsEntry("tipo", "INGRESO")
             .containsEntry("concepto", NOMBRE).containsEntry("importe", IMPORTE)
-            .containsEntry("sobre_id", null).containsEntry("fecha", fecha).containsEntry("periodo_recurrente", PERIODO));
+            .containsEntry("sobre_id", null).containsEntry("fecha", ALTA).containsEntry("periodo_recurrente", PERIODO));
     assertThat(estado.obligaciones()).singleElement().satisfies(fila ->
         assertThat(fila).containsEntry("ingreso_recurrente_id", ingresoId).containsEntry("periodo", PERIODO)
             .containsEntry("estado", "EJECUTADO").containsEntry("ultimo_error", null)

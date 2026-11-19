@@ -15,6 +15,8 @@ import jakarta.persistence.LockModeType;
 public interface GastoRecurrenteEjecucionRepository
         extends JpaRepository<GastoRecurrenteEjecucion, Long> {
 
+    boolean existsByMovimiento_Id(Long id);
+
     Optional<GastoRecurrenteEjecucion>
             findByGastoRecurrente_IdAndPeriodo(
                     Long gastoRecurrenteId,
@@ -22,10 +24,10 @@ public interface GastoRecurrenteEjecucionRepository
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<GastoRecurrenteEjecucion>
-            findAllBySobre_IdAndGastoRecurrente_Usuario_IdAndEstado(
+            findAllBySobre_IdAndGastoRecurrente_Usuario_IdAndEstadoIn(
                     Long sobreId,
                     Long usuarioId,
-                    EstadoGastoRecurrenteEjecucion estado);
+                    List<EstadoGastoRecurrenteEjecucion> estados);
 
     List<GastoRecurrenteEjecucion>
     findAllByGastoRecurrente_IdOrderByPeriodoAsc(Long gastoRecurrenteId);
