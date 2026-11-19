@@ -75,9 +75,8 @@ public class IngresoService {
     /**
      * Crea un ingreso recurrente y genera su primera obligación.
      *
-     * La creación del ingreso, la generación de la obligación
-     * y el intento de ejecución se realizan en transacciones
-     * independientes.
+     * La configuración y su obligación inicial se confirman juntas.
+     * El intento de ejecución comienza después, en su propia transacción.
      *
      * Si el primer intento falla, el ingreso y su obligación
      * permanecen guardados para poder reintentarlos posteriormente.
@@ -87,8 +86,7 @@ public class IngresoService {
             Long usuarioId,
             IngresoRequest request) {
 
-        // La configuración queda confirmada antes de generar e intentar la obligación inicial.
-        Long ingresoId = transaccion.execute(estado -> {
+        var alta = transaccion.execute(estado -> {
             Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                     .orElseThrow(() -> new ResponseStatusException(
                             HttpStatus.NOT_FOUND, "Usuario no encontrado"));
@@ -99,31 +97,23 @@ public class IngresoService {
             ingreso.setImporte(request.importe());
             ingreso.setDiaMes((short) 1);
             ingreso.setActivo(true);
-            return ingresoRepository.save(ingreso).getId();
+            Long ingresoId = ingresoRepository.save(ingreso).getId();
+            LocalDate fechaEjecucion = LocalDate.now(ZoneId.of("Europe/Madrid"));
+            Long ejecucionId = ejecucionService.generarObligacionInicial(ingresoId, fechaEjecucion);
+            return new AltaIngreso(ingresoId, ejecucionId, fechaEjecucion);
         });
 
-        // 2. Obtenemos la fecha local de ejecución.
-        LocalDate fechaEjecucion =
-                LocalDate.now(ZoneId.of("Europe/Madrid"));
-
-        // 3. Generamos y confirmamos la obligación inicial.
-        Long ejecucionId = ejecucionService.generarObligacionInicial(
-                ingresoId,
-                fechaEjecucion);
-
-        // 4. Intentamos ejecutar exclusivamente esta obligación.
-        if (ejecucionService.procesarEjecucionInicial(ejecucionId, fechaEjecucion)) {
+        if (ejecucionService.procesarEjecucionInicial(alta.ejecucionId(), alta.fechaEjecucion())) {
             try {
                 asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
             } catch (RuntimeException ex) {
                 // El abono ya está confirmado. Las asignaciones pendientes pueden completarse más adelante.
                 logger.error("No se pudieron completar las asignaciones tras el abono inicial del ingreso {}.",
-                        ingresoId, ex);
+                        alta.ingresoId(), ex);
             }
         }
 
-        // 5. Recuperamos el ingreso desde la base de datos.
-        IngresoRecurrente resultado = ingresoRepository.findById(ingresoId)
+        IngresoRecurrente resultado = ingresoRepository.findById(alta.ingresoId())
                 .orElseThrow(() -> new IllegalStateException(
                         "No se encontró el ingreso recurrente recién creado."));
 
@@ -320,6 +310,9 @@ public class IngresoService {
     private record AjusteSobre(
             Sobre sobre,
             BigDecimal nuevoPresupuesto) {
+    }
+
+    private record AltaIngreso(Long ingresoId, Long ejecucionId, LocalDate fechaEjecucion) {
     }
 
     private IngresoResponse convertirAResponse(IngresoRecurrente ingreso) {

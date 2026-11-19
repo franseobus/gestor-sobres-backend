@@ -56,12 +56,11 @@ public class IngresoRecurrenteEjecucionService {
      * La obligación representa la mensualidad del mes actual,
      * aunque el ingreso se haya configurado después del día 1.
      *
-     * Este método debe ejecutarse después de que el ingreso recurrente
-     * se haya confirmado en la base de datos.
+     * Participa en la transacción que guarda la configuración del ingreso.
      *
      * @return identificador de la obligación creada o existente
      */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public Long generarObligacionInicial(
             Long ingresoId,
             LocalDate fechaActual) {
@@ -73,7 +72,7 @@ public class IngresoRecurrenteEjecucionService {
         IngresoRecurrente ingreso = ingresoRepository.findById(ingresoId)
                 .orElseThrow(() -> new IllegalStateException(
                         "No se encontró el ingreso recurrente para generar su obligación."));
-        // La petición de alta puede conservar la entidad en su contexto JPA entre transacciones.
+        // Carga la fecha de creación generada por PostgreSQL para el DTO del alta.
         entityManager.refresh(ingreso);
 
         LocalDate periodo = YearMonth.from(fechaActual).atDay(1);
