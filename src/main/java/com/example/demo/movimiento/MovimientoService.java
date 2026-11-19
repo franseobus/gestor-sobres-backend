@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
@@ -384,6 +385,20 @@ public class MovimientoService {
                 "No se puede editar un movimiento asociado a un sobre desactivado.");
         ValidadorSobreActivo.validar(nuevoSobre, usuarioId);
 
+        if (request.coberturas() == null
+                && movimiento.getImporte().compareTo(request.importe()) == 0
+                && movimiento.getTipo() == request.tipo()
+                && Objects.equals(
+                        sobreOriginal == null ? null : sobreOriginal.getId(), request.sobreId())) {
+            var sobresConCobertura = movimientoPresupuestoService.validarEfectoPresupuestarioPorMovimiento(
+                    usuarioId, movimiento);
+            movimiento.setConcepto(request.concepto());
+            movimiento.setFecha(request.fecha());
+            entityManager.flush();
+            validarSaldosTrasEdicion(usuarioId, sobreOriginal, nuevoSobre, sobresConCobertura);
+            return convertirAResponse(movimiento);
+        }
+
         Movimiento compensacionTemporal =
                 crearMovimientoCompensacionTemporal(movimiento);
 
@@ -391,22 +406,9 @@ public class MovimientoService {
 
         entityManager.flush();
 
-        try {
-
-            movimientoPresupuestoService.compensarOperacionesPorMovimiento(
-                    usuarioId,
-                    movimiento);
-
-            entityManager.flush();
-
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "No se puede editar el movimiento porque sus operaciones presupuestarias "
-                            + "ya no pueden compensarse con los saldos disponibles.",
-                    ex);
-        }
+        Set<Long> sobresAfectados = new LinkedHashSet<>(
+                movimientoPresupuestoService.compensarOperacionesPorMovimiento(usuarioId, movimiento));
+        entityManager.flush();
 
         CoberturaPreparada coberturaPreparada = null;
 
@@ -437,17 +439,22 @@ public class MovimientoService {
                     nuevoSobre,
                     coberturaPreparada,
                     movimiento);
+            if (coberturaPreparada.coberturas() != null) {
+                for (var cobertura : coberturaPreparada.coberturas()) {
+                    sobresAfectados.add(cobertura.sobreOrigenId());
+                }
+            }
         }
 
         entityManager.flush();
-        validarSaldosTrasEdicion(usuarioId, movimiento, sobreOriginal);
+        validarSaldosTrasEdicion(usuarioId, sobreOriginal, nuevoSobre, sobresAfectados);
         entityManager.refresh(movimiento);
 
         return convertirAResponse(movimiento);
     }
 
     private void validarSaldosTrasEdicion(
-            Long usuarioId, Movimiento movimiento, Sobre sobreOriginal) {
+            Long usuarioId, Sobre sobreOriginal, Sobre nuevoSobre, Set<Long> sobresConCobertura) {
 
         var saldos = movimientoPresupuestoService.consultarSaldos(usuarioId);
         if (saldos.sinAsignar().signum() < 0) {
@@ -456,18 +463,12 @@ public class MovimientoService {
                     "No se puede editar el movimiento porque el dinero sin asignar quedaría en negativo.");
         }
 
-        Set<Long> sobresAfectados = new LinkedHashSet<>();
+        Set<Long> sobresAfectados = new LinkedHashSet<>(sobresConCobertura);
         if (sobreOriginal != null) {
             sobresAfectados.add(sobreOriginal.getId());
         }
-        if (movimiento.getSobre() != null) {
-            sobresAfectados.add(movimiento.getSobre().getId());
-        }
-
-        // Las compensaciones y coberturas quedan vinculadas al movimiento editado.
-        for (var operacion : movimientoPresupuestoService.consultarOperacionesPorMovimiento(
-                usuarioId, movimiento)) {
-            sobresAfectados.add(operacion.getSobre().getId());
+        if (nuevoSobre != null) {
+            sobresAfectados.add(nuevoSobre.getId());
         }
 
         for (Long sobreId : sobresAfectados) {

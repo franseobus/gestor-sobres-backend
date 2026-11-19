@@ -4,16 +4,20 @@ package com.example.demo.presupuesto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -325,10 +329,62 @@ public class MovimientoPresupuestoService {
   // COMPENSACIÓN DE OPERACIONES DE UN MOVIMIENTO ECONÓMICO
   // =========================================================
 
-  @Transactional
-  public void compensarOperacionesPorMovimiento(
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Set<Long> validarEfectoPresupuestarioPorMovimiento(
       Long usuarioId, Movimiento movimientoEconomico) {
 
+    bloqueoFinanciero.bloquear(usuarioId);
+    return calcularEfectoVigente(usuarioId, consultarPartidasVinculadas(usuarioId, movimientoEconomico)).keySet();
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Set<Long> compensarOperacionesPorMovimiento(
+      Long usuarioId, Movimiento movimientoEconomico) {
+
+    Usuario usuario = bloquearUsuario(usuarioId);
+    List<MovimientoPresupuesto> partidas = consultarPartidasVinculadas(usuarioId, movimientoEconomico);
+    Map<Long, EfectoSobre> efecto = calcularEfectoVigente(usuarioId, partidas);
+    if (efecto.isEmpty()) {
+      return Set.of();
+    }
+
+    Map<Flujo, Long> referencias = referenciasParaCompensaciones(partidas, efecto);
+    var cargos = new ArrayDeque<EfectoSobre>();
+    var abonos = new ArrayDeque<EfectoSobre>();
+    for (EfectoSobre saldo : efecto.values()) {
+      if (saldo.importe().signum() > 0) {
+        cargos.addLast(saldo);
+      } else {
+        abonos.addLast(new EfectoSobre(saldo.sobre(), saldo.importe().negate()));
+      }
+    }
+
+    var compensaciones = new ArrayList<MovimientoPresupuesto>();
+    LocalDate fecha = LocalDate.now();
+    while (!cargos.isEmpty() && !abonos.isEmpty()) {
+      EfectoSobre cargo = cargos.removeFirst();
+      EfectoSobre abono = abonos.removeFirst();
+      BigDecimal importe = cargo.importe().min(abono.importe());
+      agregarCompensacion(compensaciones, usuario, movimientoEconomico, fecha, referencias,
+          cargo.sobre(), abono.sobre(), importe);
+      conservarPendiente(cargos, cargo, importe);
+      conservarPendiente(abonos, abono, importe);
+    }
+    for (EfectoSobre cargo : cargos) {
+      agregarCompensacion(compensaciones, usuario, movimientoEconomico, fecha, referencias,
+          cargo.sobre(), null, cargo.importe());
+    }
+    for (EfectoSobre abono : abonos) {
+      agregarCompensacion(compensaciones, usuario, movimientoEconomico, fecha, referencias,
+          null, abono.sobre(), abono.importe());
+    }
+
+    // La edición aplica la cobertura nueva sobre el efecto ya neutralizado y valida los saldos al final.
+    movimientoPresupuestoRepository.saveAll(compensaciones);
+    return efecto.keySet();
+  }
+
+  private List<MovimientoPresupuesto> consultarPartidasVinculadas(Long usuarioId, Movimiento movimientoEconomico) {
     validarMovimientoEconomico(usuarioId, movimientoEconomico);
 
     if (movimientoEconomico.getId() == null) {
@@ -336,121 +392,89 @@ public class MovimientoPresupuestoService {
           HttpStatus.BAD_REQUEST,
           "El movimiento económico todavía no está guardado");
     }
+    return movimientoPresupuestoRepository.findAllByMovimiento_IdOrderByIdDesc(movimientoEconomico.getId());
+  }
 
-    bloqueoFinanciero.bloquear(usuarioId);
-    List<MovimientoPresupuesto> operaciones =
-        movimientoPresupuestoRepository
-            .findAllByMovimiento_IdAndUsuario_IdOrderByIdDesc(
-                movimientoEconomico.getId(), usuarioId);
-
-    Map<Long, List<MovimientoPresupuesto>> operacionesAgrupadas =
-        new LinkedHashMap<>();
-
-    // Comprueba todos los sobres antes de aplicar la primera compensación presupuestaria.
-    for (MovimientoPresupuesto operacion : operaciones) {
-      ValidadorSobreActivo.validar(operacion.getSobre(), usuarioId,
-          "No se puede editar el movimiento porque una compensación presupuestaria afecta a un sobre desactivado.");
-      operacionesAgrupadas
-          .computeIfAbsent(
-              operacion.getOperacionId(),
-              id -> new ArrayList<>())
-          .add(operacion);
+  private Map<Long, EfectoSobre> calcularEfectoVigente(Long usuarioId, List<MovimientoPresupuesto> partidas) {
+    Map<Long, EfectoSobre> efecto = new LinkedHashMap<>();
+    for (MovimientoPresupuesto partida : partidas) {
+      Sobre sobre = partida.getSobre();
+      if (!partida.getUsuario().getId().equals(usuarioId) || !sobre.getUsuario().getId().equals(usuarioId)) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sobre no encontrado");
+      }
+      efecto.merge(sobre.getId(), new EfectoSobre(sobre, partida.getImporte()),
+          (anterior, nuevo) -> new EfectoSobre(sobre, anterior.importe().add(nuevo.importe())));
     }
+    efecto.values().removeIf(saldo -> saldo.importe().signum() == 0);
+    for (EfectoSobre saldo : efecto.values()) {
+      ValidadorSobreActivo.validar(saldo.sobre(), usuarioId,
+          "No se puede editar el movimiento porque una compensación presupuestaria afecta a un sobre desactivado.");
+    }
+    return efecto;
+  }
 
-    for (Map.Entry<Long, List<MovimientoPresupuesto>> entrada :
-        operacionesAgrupadas.entrySet()) {
+  private Map<Flujo, Long> referenciasParaCompensaciones(
+      List<MovimientoPresupuesto> partidas, Map<Long, EfectoSobre> efecto) {
 
-      Long operacionId = entrada.getKey();
-      List<MovimientoPresupuesto> filas = entrada.getValue();
-
-      TipoMovimientoPresupuesto tipo = filas.get(0).getTipo();
-
-      String concepto = "Compensación de edición: " + operacionId;
-
-      switch (tipo) {
-
-        case ASIGNACION -> {
-
-          if (filas.size() != 1) {
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "La operación de asignación tiene un formato inválido");
-          }
-
-          BigDecimal importe = filas.get(0).getImporte().abs();
-
-          retirar(
-              usuarioId,
-              filas.get(0).getSobre().getId(),
-              importe,
-              concepto,
-              movimientoEconomico);
-        }
-
-        case RETIRADA -> {
-
-          if (filas.size() != 1) {
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "La operación de retirada tiene un formato inválido");
-          }
-
-          BigDecimal importe = filas.get(0).getImporte().abs();
-
-          asignar(
-              usuarioId,
-              filas.get(0).getSobre().getId(),
-              importe,
-              concepto,
-              movimientoEconomico,
-              null);
-        }
-
-        case TRANSFERENCIA -> {
-
-          if (filas.size() != 2) {
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "La operación de transferencia tiene un formato inválido");
-          }
-
-          MovimientoPresupuesto entradaOriginal =
-              filas.stream()
-                  .filter(mp -> mp.getImporte().compareTo(BigDecimal.ZERO) > 0)
-                  .findFirst()
-                  .orElseThrow(
-                      () -> new ResponseStatusException(
-                          HttpStatus.CONFLICT,
-                          "No se encuentra la entrada de la transferencia"));
-
-          MovimientoPresupuesto salidaOriginal =
-              filas.stream()
-                  .filter(mp -> mp.getImporte().compareTo(BigDecimal.ZERO) < 0)
-                  .findFirst()
-                  .orElseThrow(
-                      () -> new ResponseStatusException(
-                          HttpStatus.CONFLICT,
-                          "No se encuentra la salida de la transferencia"));
-
-          if (entradaOriginal.getImporte().compareTo(
-                  salidaOriginal.getImporte().negate()) != 0) {
-
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "Los importes de la transferencia original no coinciden");
-          }
-
-          transferir(
-              usuarioId,
-              entradaOriginal.getSobre().getId(),
-              salidaOriginal.getSobre().getId(),
-              entradaOriginal.getImporte().abs(),
-              concepto,
-              movimientoEconomico);
-        }
+    // Si hubo cancelaciones, el neto acredita el flujo, pero no una operación original concreta.
+    for (MovimientoPresupuesto partida : partidas) {
+      EfectoSobre saldo = efecto.get(partida.getSobre().getId());
+      if (saldo == null || saldo.importe().signum() != partida.getImporte().signum()) {
+        return Map.of();
       }
     }
+
+    var operaciones = partidas.stream().collect(Collectors.groupingBy(
+        MovimientoPresupuesto::getOperacionId, LinkedHashMap::new, Collectors.toList()));
+    Map<Flujo, Long> referencias = new LinkedHashMap<>();
+    for (var operacion : operaciones.entrySet()) {
+      var filas = operacion.getValue();
+      MovimientoPresupuesto primera = filas.getFirst();
+      if (filas.size() == 1 && primera.getTipo() == TipoMovimientoPresupuesto.ASIGNACION) {
+        referencias.putIfAbsent(new Flujo(primera.getSobre().getId(), null, primera.getImporte()), operacion.getKey());
+      } else if (filas.size() == 1 && primera.getTipo() == TipoMovimientoPresupuesto.RETIRADA) {
+        referencias.putIfAbsent(new Flujo(null, primera.getSobre().getId(), primera.getImporte().negate()),
+            operacion.getKey());
+      } else if (filas.size() == 2 && filas.stream().allMatch(p -> p.getTipo() == TipoMovimientoPresupuesto.TRANSFERENCIA)
+          && primera.getImporte().add(filas.getLast().getImporte()).signum() == 0) {
+        MovimientoPresupuesto entrada = primera.getImporte().signum() > 0 ? primera : filas.getLast();
+        MovimientoPresupuesto salida = entrada == primera ? filas.getLast() : primera;
+        referencias.putIfAbsent(new Flujo(entrada.getSobre().getId(), salida.getSobre().getId(), entrada.getImporte()),
+            operacion.getKey());
+      }
+    }
+    return referencias;
   }
+
+  private void agregarCompensacion(List<MovimientoPresupuesto> partidas, Usuario usuario, Movimiento movimiento,
+      LocalDate fecha, Map<Flujo, Long> referencias, Sobre origen, Sobre destino, BigDecimal importe) {
+
+    Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
+    Long referencia = referencias.get(new Flujo(
+        origen == null ? null : origen.getId(), destino == null ? null : destino.getId(), importe));
+    String concepto = referencia == null
+        ? "Compensación de edición del movimiento " + movimiento.getId()
+        : "Compensación de edición: " + referencia;
+    if (origen != null) {
+      var tipo = destino == null ? TipoMovimientoPresupuesto.RETIRADA : TipoMovimientoPresupuesto.TRANSFERENCIA;
+      partidas.add(crearMovimiento(usuario, origen, operacionId, importe.negate(), concepto, tipo, movimiento, fecha));
+    }
+    if (destino != null) {
+      var tipo = origen == null ? TipoMovimientoPresupuesto.ASIGNACION : TipoMovimientoPresupuesto.TRANSFERENCIA;
+      partidas.add(crearMovimiento(usuario, destino, operacionId, importe, concepto, tipo, movimiento, fecha));
+    }
+  }
+
+  private static void conservarPendiente(ArrayDeque<EfectoSobre> efectos, EfectoSobre saldo, BigDecimal compensado) {
+    BigDecimal pendiente = saldo.importe().subtract(compensado);
+    if (pendiente.signum() > 0) {
+      efectos.addFirst(new EfectoSobre(saldo.sobre(), pendiente));
+    }
+  }
+
+  private record EfectoSobre(Sobre sobre, BigDecimal importe) {}
+
+  private record Flujo(Long origen, Long destino, BigDecimal importe) {}
 
   // =========================================================
   // CONSULTAS
@@ -557,23 +581,6 @@ public class MovimientoPresupuestoService {
 
     return movimientoPresupuestoRepository.calcularSalidasPresupuestoSobrePeriodo(
         usuarioId, sobreId, desde, hasta);
-  }
-
-  @Transactional(readOnly = true)
-  public List<MovimientoPresupuesto> consultarOperacionesPorMovimiento(
-      Long usuarioId, Movimiento movimientoEconomico) {
-
-    validarMovimientoEconomico(usuarioId, movimientoEconomico);
-
-    if (movimientoEconomico.getId() == null) {
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST,
-          "El movimiento económico todavía no está guardado");
-    }
-
-    return movimientoPresupuestoRepository
-        .findAllByMovimiento_IdAndUsuario_IdOrderByIdDesc(
-            movimientoEconomico.getId(), usuarioId);
   }
 
   // =========================================================

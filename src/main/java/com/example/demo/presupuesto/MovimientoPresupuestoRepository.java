@@ -19,7 +19,7 @@ public interface MovimientoPresupuestoRepository
   List<MovimientoPresupuesto> findAllByUsuario_IdOrderByFechaDescIdDesc(Long usuarioId);
 
   // Recupera todas las operaciones de presupuesto vinculadas a un movimiento económico.
-  List<MovimientoPresupuesto> findAllByMovimiento_IdOrderByIdAsc(Long movimientoId);
+  List<MovimientoPresupuesto> findAllByMovimiento_IdOrderByIdDesc(Long movimientoId);
 
   @Query(
       """
@@ -143,7 +143,4 @@ public interface MovimientoPresupuestoRepository
       @Param("sobreId") Long sobreId,
       @Param("desde") LocalDate desde,
       @Param("hasta") LocalDate hasta);
-
-  List<MovimientoPresupuesto> findAllByMovimiento_IdAndUsuario_IdOrderByIdDesc(
-		    Long movimientoId, Long usuarioId);
 }
