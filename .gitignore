@@ -38,10 +38,27 @@ build/
 .env.*
 !.env.example
 
-### Configuración local ###
-application-local.properties
-application-local.yml
-application-local.yaml
+### Configuración privada de Spring Boot por perfil ###
+application-*.properties
+application-*.yml
+application-*.yaml
+!/src/test/resources/test-config/application-test.properties
+
+### Archivos privados de credenciales y claves ###
+credentials.properties
+credentials.yml
+credentials.yaml
+credentials.json
+secrets.properties
+secrets.yml
+secrets.yaml
+secrets.json
+private-*.pem
+*-private.pem
+*.key
+*.jks
+*.p12
+*.pfx
 
 ### Logs ###
 *.log
@@ -49,3 +66,4 @@ application-local.yaml
 ### Copias de seguridad de la base de datos ###
 *.dump
 *.backup
+*.bak

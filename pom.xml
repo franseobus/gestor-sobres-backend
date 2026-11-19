@@ -105,6 +105,35 @@
 	</dependencies>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>${project.basedir}/src/main/resources</directory>
+				<excludes>
+					<exclude>**/.env</exclude>
+					<exclude>**/.env.*</exclude>
+					<exclude>**/application-*.properties</exclude>
+					<exclude>**/application-*.yml</exclude>
+					<exclude>**/application-*.yaml</exclude>
+					<exclude>**/*.dump</exclude>
+					<exclude>**/*.backup</exclude>
+					<exclude>**/*.bak</exclude>
+					<exclude>**/credentials.properties</exclude>
+					<exclude>**/credentials.yml</exclude>
+					<exclude>**/credentials.yaml</exclude>
+					<exclude>**/credentials.json</exclude>
+					<exclude>**/secrets.properties</exclude>
+					<exclude>**/secrets.yml</exclude>
+					<exclude>**/secrets.yaml</exclude>
+					<exclude>**/secrets.json</exclude>
+					<exclude>**/private-*.pem</exclude>
+					<exclude>**/*-private.pem</exclude>
+					<exclude>**/*.key</exclude>
+					<exclude>**/*.jks</exclude>
+					<exclude>**/*.p12</exclude>
+					<exclude>**/*.pfx</exclude>
+				</excludes>
+			</resource>
+		</resources>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
