@@ -37,5 +37,4 @@ public record MovimientoRequest(
     @Positive(message = "El ID del sobre debe ser positivo")
         Long sobreId,
 
-    @Valid
-        List<CoberturaMovimientoRequest> coberturas) {}
+    List<@NotNull(message = "La cobertura es obligatoria") @Valid CoberturaMovimientoRequest> coberturas) {}

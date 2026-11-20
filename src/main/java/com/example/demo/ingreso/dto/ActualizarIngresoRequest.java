@@ -31,6 +31,7 @@ public record ActualizarIngresoRequest(
     BigDecimal importe,
 
     @NotNull(message = "Debes indicar las reducciones presupuestarias")
-    List<@Valid ReduccionPresupuestoRequest> reduccionesPresupuesto
+    List<@NotNull(message = "La reducción presupuestaria es obligatoria") @Valid ReduccionPresupuestoRequest>
+        reduccionesPresupuesto
 
 ) {}
