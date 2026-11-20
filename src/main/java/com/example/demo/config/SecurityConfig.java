@@ -15,9 +15,15 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+
+import com.example.demo.seguridad.JwtService;
 
 @Configuration
 public class SecurityConfig {
@@ -34,7 +40,14 @@ public class SecurityConfig {
 
     SecretKey key = new SecretKeySpec(keyBytes, "HmacSHA256");
 
-    return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+    JwtTimestampValidator fechas = new JwtTimestampValidator();
+    fechas.setAllowEmptyExpiryClaim(false);
+    decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(
+        fechas,
+        new JwtIssuerValidator(JwtService.EMISOR),
+        new JwtClaimValidator<Object>(JwtService.CLAIM_USUARIO_ID, valor -> valor instanceof Long id && id > 0)));
+    return decoder;
   }
 
   @Bean

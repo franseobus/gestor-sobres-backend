@@ -19,6 +19,9 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 @Service
 public class JwtService {
 
+  public static final String EMISOR = "expense-manager";
+  public static final String CLAIM_USUARIO_ID = "usuarioId";
+
   private final JwtEncoder jwtEncoder;
   private final long expirationSeconds;
 
@@ -41,11 +44,11 @@ public class JwtService {
 
     JwtClaimsSet claims =
         JwtClaimsSet.builder()
-            .issuer("expense-manager")
+            .issuer(EMISOR)
             .subject(email)
             .issuedAt(ahora)
             .expiresAt(ahora.plus(expirationSeconds, ChronoUnit.SECONDS))
-            .claim("usuarioId", usuarioId)
+            .claim(CLAIM_USUARIO_ID, usuarioId)
             .build();
 
     return jwtEncoder

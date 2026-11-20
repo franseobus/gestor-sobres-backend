@@ -5,8 +5,6 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.gasto.dto.GastoRequest;
 import com.example.demo.gasto.dto.GastoResponse;
 import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
@@ -34,9 +33,7 @@ public class GastoController {
 
     @GetMapping
     public ResponseEntity<List<GastoResponse>> listarGastos(
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         List<GastoResponse> respuesta =
                 gastoService.listarGastos(usuarioId);
@@ -46,10 +43,8 @@ public class GastoController {
 
     @GetMapping("/sobre/{sobreId}")
     public ResponseEntity<List<GastoResponse>> listarGastosPorSobre(
-            @AuthenticationPrincipal Jwt jwt,
+            @UsuarioAutenticado Long usuarioId,
             @PathVariable Long sobreId) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
 
         List<GastoResponse> respuesta =
                 gastoService.listarGastosPorSobre(usuarioId, sobreId);
@@ -60,9 +55,7 @@ public class GastoController {
     @PostMapping
     public ResponseEntity<GastoResponse> crearGasto(
             @Valid @RequestBody GastoRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         GastoResponse respuesta =
                 gastoService.crearGasto(usuarioId, request);
@@ -74,9 +67,7 @@ public class GastoController {
     public ResponseEntity<GastoResponse> actualizarGasto(
             @PathVariable Long id,
             @Valid @RequestBody GastoRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         GastoResponse respuesta =
                 gastoService.actualizarGasto(usuarioId, id, request);
@@ -87,9 +78,7 @@ public class GastoController {
     @GetMapping("/{id}")
     public ResponseEntity<GastoResponse> obtenerGasto(
             @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         GastoResponse respuesta =
                 gastoService.obtenerGasto(usuarioId, id);
@@ -101,9 +90,7 @@ public class GastoController {
     public ResponseEntity<List<GastoRecurrenteEjecucionIntentoResponse>>
             consultarHistorial(
                     @PathVariable Long id,
-                    @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+                    @UsuarioAutenticado Long usuarioId) {
 
         List<GastoRecurrenteEjecucionIntentoResponse> respuesta =
                 gastoService.consultarHistorial(usuarioId, id);
@@ -114,18 +101,11 @@ public class GastoController {
     @PatchMapping("/{id}/desactivar")
     public ResponseEntity<GastoResponse> desactivarGasto(
             @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         GastoResponse respuesta =
                 gastoService.desactivarGasto(usuarioId, id);
 
         return ResponseEntity.ok(respuesta);
-    }
-
-    private Long obtenerUsuarioId(Jwt jwt) {
-        Number usuarioIdClaim = jwt.getClaim("usuarioId");
-        return usuarioIdClaim.longValue();
     }
 }

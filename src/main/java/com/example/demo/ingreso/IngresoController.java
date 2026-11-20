@@ -5,8 +5,6 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.ingreso.dto.ActualizarIngresoRequest;
 import com.example.demo.ingreso.dto.DesactivarIngresoRequest;
 import com.example.demo.ingreso.dto.IngresoRequest;
@@ -35,9 +34,7 @@ public class IngresoController {
 
     @GetMapping
     public ResponseEntity<List<IngresoResponse>> listarIngresos(
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         List<IngresoResponse> respuesta =
                 ingresoService.listarIngresos(usuarioId);
@@ -48,9 +45,7 @@ public class IngresoController {
     @PostMapping
     public ResponseEntity<IngresoResponse> crearIngreso(
             @Valid @RequestBody IngresoRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         IngresoResponse respuesta =
                 ingresoService.crearIngreso(usuarioId, request);
@@ -61,9 +56,7 @@ public class IngresoController {
     @GetMapping("/{id}")
     public ResponseEntity<IngresoResponse> obtenerIngreso(
             @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         IngresoResponse respuesta =
                 ingresoService.obtenerIngreso(usuarioId, id);
@@ -75,9 +68,7 @@ public class IngresoController {
     public ResponseEntity<IngresoResponse> actualizarIngreso(
             @PathVariable Long id,
             @Valid @RequestBody ActualizarIngresoRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         IngresoResponse respuesta =
                 ingresoService.actualizarIngreso(usuarioId, id, request);
@@ -89,19 +80,12 @@ public class IngresoController {
     public ResponseEntity<IngresoResponse> desactivarIngreso(
             @PathVariable Long id,
             @Valid @RequestBody DesactivarIngresoRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Long usuarioId = obtenerUsuarioId(jwt);
+            @UsuarioAutenticado Long usuarioId) {
 
         IngresoResponse respuesta =
                 ingresoService.desactivarIngreso(usuarioId, id, request);
 
         return ResponseEntity.ok(respuesta);
-    }
-
-    private Long obtenerUsuarioId(Jwt jwt) {
-        Number usuarioIdClaim = jwt.getClaim("usuarioId");
-        return usuarioIdClaim.longValue();
     }
 }
 

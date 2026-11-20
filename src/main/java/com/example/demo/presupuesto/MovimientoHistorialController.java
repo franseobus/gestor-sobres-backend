@@ -1,14 +1,13 @@
 package com.example.demo.presupuesto;
 
 import org.springframework.data.domain.Page;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.presupuesto.dto.MovimientoHistorialResponse;
 
 @RestController
@@ -23,12 +22,9 @@ public class MovimientoHistorialController {
 
   @GetMapping("/{sobreId}/movimientos")
   public Page<MovimientoHistorialResponse> consultarHistorial(
-      @AuthenticationPrincipal Jwt jwt,
+      @UsuarioAutenticado Long usuarioId,
       @PathVariable Long sobreId,
       @RequestParam(defaultValue = "0") int page) {
-
-    Number usuarioIdClaim = jwt.getClaim("usuarioId");
-    Long usuarioId = usuarioIdClaim.longValue();
 
     return movimientoPresupuestoService.consultarHistorialSobre(usuarioId, sobreId, page);
   }

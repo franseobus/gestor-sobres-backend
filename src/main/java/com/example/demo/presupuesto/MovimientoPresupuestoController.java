@@ -1,5 +1,6 @@
 package com.example.demo.presupuesto;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.MovimientoPresupuestoResponse;
 import com.example.demo.presupuesto.dto.RetirarPresupuestoRequest;
@@ -9,8 +10,6 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -28,9 +27,7 @@ public class MovimientoPresupuestoController {
 
   @PostMapping("/asignaciones")
   public ResponseEntity<MovimientoPresupuestoResponse> asignar(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AsignarPresupuestoRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @Valid @RequestBody AsignarPresupuestoRequest request) {
 
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(presupuestoService.asignar(usuarioId, request));
@@ -38,9 +35,7 @@ public class MovimientoPresupuestoController {
 
   @PostMapping("/retiradas")
   public ResponseEntity<List<MovimientoPresupuestoResponse>> retirar(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RetirarPresupuestoRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @Valid @RequestBody RetirarPresupuestoRequest request) {
 
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(presupuestoService.retirar(usuarioId, request));
@@ -48,34 +43,28 @@ public class MovimientoPresupuestoController {
 
   @PostMapping("/transferencias")
   public ResponseEntity<List<MovimientoPresupuestoResponse>> transferir(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TransferirPresupuestoRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @Valid @RequestBody TransferirPresupuestoRequest request) {
 
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(presupuestoService.transferir(usuarioId, request));
   }
 
   @GetMapping("/movimientos")
-  public List<MovimientoPresupuestoResponse> listar(@AuthenticationPrincipal Jwt jwt) {
+  public List<MovimientoPresupuestoResponse> listar(@UsuarioAutenticado Long usuarioId) {
 
-    return presupuestoService.listar(obtenerUsuarioId(jwt));
+    return presupuestoService.listar(usuarioId);
   }
 
   @GetMapping("/saldos/sin-asignar")
-  public BigDecimal consultarSaldoSinAsignar(@AuthenticationPrincipal Jwt jwt) {
+  public BigDecimal consultarSaldoSinAsignar(@UsuarioAutenticado Long usuarioId) {
 
-    return presupuestoService.consultarSaldoSinAsignar(obtenerUsuarioId(jwt));
+    return presupuestoService.consultarSaldoSinAsignar(usuarioId);
   }
 
   @GetMapping("/saldos/{sobreId}")
   public BigDecimal consultarSaldoSobre(
-      @AuthenticationPrincipal Jwt jwt, @PathVariable Long sobreId) {
+      @UsuarioAutenticado Long usuarioId, @PathVariable Long sobreId) {
 
-    return presupuestoService.consultarSaldoSobre(obtenerUsuarioId(jwt), sobreId);
-  }
-
-  private Long obtenerUsuarioId(Jwt jwt) {
-    return jwt.getClaim("usuarioId");
+    return presupuestoService.consultarSaldoSobre(usuarioId, sobreId);
   }
 }

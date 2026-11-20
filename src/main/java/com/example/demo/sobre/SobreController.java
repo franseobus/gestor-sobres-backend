@@ -4,8 +4,6 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.sobre.dto.SobreResponse;
@@ -32,9 +31,7 @@ public class SobreController {
   }
 
   @GetMapping
-  public ResponseEntity<List<SobreResponse>> listarSobres(@AuthenticationPrincipal Jwt jwt) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+  public ResponseEntity<List<SobreResponse>> listarSobres(@UsuarioAutenticado Long usuarioId) {
 
     List<SobreResponse> respuesta = sobreService.listarSobres(usuarioId);
 
@@ -43,9 +40,7 @@ public class SobreController {
 
   @GetMapping("/{id}")
   public ResponseEntity<SobreResponse> obtenerSobre(
-      @AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @PathVariable Long id) {
 
     SobreResponse respuesta = sobreService.obtenerSobre(usuarioId, id);
 
@@ -54,9 +49,7 @@ public class SobreController {
 
   @PostMapping
   public ResponseEntity<SobreResponse> crearSobre(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CrearSobreRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @Valid @RequestBody CrearSobreRequest request) {
 
     SobreResponse respuesta = sobreService.crearSobre(usuarioId, request);
 
@@ -65,11 +58,9 @@ public class SobreController {
 
   @PutMapping("/{id}")
   public ResponseEntity<SobreResponse> actualizarSobre(
-      @AuthenticationPrincipal Jwt jwt,
+      @UsuarioAutenticado Long usuarioId,
       @PathVariable Long id,
       @Valid @RequestBody ActualizarSobreRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
 
     SobreResponse respuesta = sobreService.actualizarSobre(usuarioId, id, request);
 
@@ -78,17 +69,10 @@ public class SobreController {
 
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> desactivarSobre(
-      @AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @PathVariable Long id) {
 
     sobreService.desactivarSobre(usuarioId, id);
 
     return ResponseEntity.noContent().build();
-  }
-
-  private Long obtenerUsuarioId(Jwt jwt) {
-    Number usuarioIdClaim = jwt.getClaim("usuarioId");
-    return usuarioIdClaim.longValue();
   }
 }

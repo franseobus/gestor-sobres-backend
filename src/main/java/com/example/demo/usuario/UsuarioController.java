@@ -3,8 +3,6 @@ package com.example.demo.usuario;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
 
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 import com.example.demo.usuario.dto.UsuarioResponse;
 import com.example.demo.seguridad.JwtService;
@@ -57,10 +56,7 @@ public class UsuarioController {
 
     @GetMapping("/me")
     public ResponseEntity<UsuarioResponse> obtenerMiPerfil(
-            @AuthenticationPrincipal Jwt jwt) {
-
-        Number usuarioIdClaim = jwt.getClaim("usuarioId");
-        Long usuarioId = usuarioIdClaim.longValue();
+            @UsuarioAutenticado Long usuarioId) {
 
         UsuarioResponse respuesta = usuarioService.obtenerPerfil(usuarioId);
 

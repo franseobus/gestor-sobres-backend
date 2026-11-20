@@ -3,8 +3,6 @@ package com.example.demo.movimiento;
 import java.math.BigDecimal;
 import java.util.List;
 
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.HttpStatus;
+import com.example.demo.seguridad.UsuarioAutenticado;
 import com.example.demo.movimiento.dto.MovimientoRequest;
 import com.example.demo.movimiento.dto.MovimientoResponse;
 
@@ -30,68 +29,51 @@ public class MovimientoController {
   }
 
   @GetMapping
-  public List<MovimientoResponse> listarMovimientos(@AuthenticationPrincipal Jwt jwt) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+  public List<MovimientoResponse> listarMovimientos(@UsuarioAutenticado Long usuarioId) {
 
     return movimientoService.listarMovimientos(usuarioId);
   }
 
   @GetMapping("/sobre/{sobreId}")
   public List<MovimientoResponse> listarMovimientoPorSobre(
-      @AuthenticationPrincipal Jwt jwt, @PathVariable Long sobreId) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @PathVariable Long sobreId) {
 
     return movimientoService.listarMovimientoPorSobre(usuarioId, sobreId);
   }
 
   @GetMapping("/sin-sobre")
-  public List<MovimientoResponse> listarMovimientoSinSobre(@AuthenticationPrincipal Jwt jwt) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+  public List<MovimientoResponse> listarMovimientoSinSobre(@UsuarioAutenticado Long usuarioId) {
 
     return movimientoService.listarMovimientoSinSobre(usuarioId);
   }
 
   @GetMapping("/{movimientoId}")
   public MovimientoResponse obtenerMovimiento(
-      @AuthenticationPrincipal Jwt jwt, @PathVariable Long movimientoId) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @PathVariable Long movimientoId) {
 
     return movimientoService.obtenerMovimiento(usuarioId, movimientoId);
   }
 
   @GetMapping("/saldos/total")
-  public BigDecimal consultarSaldoTotal(@AuthenticationPrincipal Jwt jwt) {
+  public BigDecimal consultarSaldoTotal(@UsuarioAutenticado Long usuarioId) {
 
-    return movimientoService.consultarSaldoTotal(obtenerUsuarioId(jwt));
+    return movimientoService.consultarSaldoTotal(usuarioId);
   }
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
   public MovimientoResponse crearMovimiento(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody MovimientoRequest request) {
-
-    Long usuarioId = obtenerUsuarioId(jwt);
+      @UsuarioAutenticado Long usuarioId, @Valid @RequestBody MovimientoRequest request) {
 
     return movimientoService.crearMovimiento(usuarioId, request);
   }
 
   @PutMapping("/{movimientoId}")
   public MovimientoResponse actualizarMovimiento(
-      @AuthenticationPrincipal Jwt jwt,
+      @UsuarioAutenticado Long usuarioId,
       @PathVariable Long movimientoId,
       @Valid @RequestBody MovimientoRequest request) {
 
-    Long usuarioId = obtenerUsuarioId(jwt);
-
     return movimientoService.actualizarMovimiento(usuarioId, movimientoId, request);
-  }
-
-  private Long obtenerUsuarioId(Jwt jwt) {
-    Number usuarioIdClaim = jwt.getClaim("usuarioId");
-    return usuarioIdClaim.longValue();
   }
 }
