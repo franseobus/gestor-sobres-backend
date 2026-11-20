@@ -3,8 +3,6 @@ package com.example.demo.sobre;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -29,6 +27,7 @@ import com.example.demo.recurrente.EvidenciaRecurrencia;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.sobre.dto.SobreResponse;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 
@@ -45,6 +44,7 @@ public class SobreService {
     private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
     private final GastoRecurrenteEjecucionService ejecucionesGasto;
     private final MovimientoRepository movimientoRepository;
+    private final TiempoNegocio tiempo;
 
     public SobreService(
             SobreRepository sobreRepository,
@@ -56,7 +56,9 @@ public class SobreService {
             BloqueoFinancieroUsuario bloqueoFinanciero,
             ValidadorPresupuestoSobre validadorPresupuestoSobre,
             GastoRecurrenteEjecucionService ejecucionesGasto,
-            MovimientoRepository movimientoRepository) {
+            MovimientoRepository movimientoRepository,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.sobreRepository = sobreRepository;
         this.ingresoRepository = ingresoRepository;
@@ -90,6 +92,7 @@ public class SobreService {
         Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        LocalDate hoy = tiempo.hoy();
 
         BigDecimal presupuestoMensual = request.presupuestoMensual() != null
                 ? request.presupuestoMensual()
@@ -108,7 +111,7 @@ public class SobreService {
         sobre.setPrioridad(request.prioridad() != null
                 ? request.prioridad() : 2);
         sobre.setActivo(true);
-        sobre.setFechaCreacion(LocalDateTime.now());
+        sobre.setFechaCreacion(tiempo.instante());
 
         Sobre sobreGuardado = sobreRepository.save(sobre);
 
@@ -124,10 +127,10 @@ public class SobreService {
                             importeInicial,
                             "Asignación inicial: " + sobreGuardado.getNombre());
 
-            movimientoPresupuestoService.asignar(usuarioId, asignacion);
+            movimientoPresupuestoService.asignar(usuarioId, asignacion, hoy);
         }
 
-        asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+        asignacionMensualService.procesarAsignacionesConFecha(usuarioId, hoy);
 
         return convertirAResponse(sobreGuardado);
     }
@@ -143,6 +146,7 @@ public class SobreService {
             ActualizarSobreRequest request) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         Sobre sobre = buscarSobreDelUsuario(sobreId, usuarioId);
 
         boolean activo = sobre.isActivo();
@@ -178,7 +182,7 @@ public class SobreService {
             asignacionMensualService.actualizarPresupuestoMensual(
                     usuarioId,
                     sobreId,
-                    nuevoPresupuesto);
+                    nuevoPresupuesto, hoy);
 
             sobreActualizado = sobreRepository.save(sobre);
 
@@ -201,6 +205,7 @@ public class SobreService {
     public SobreResponse desactivarSobre(Long usuarioId, Long sobreId) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         Sobre sobre = buscarSobreDelUsuario(sobreId, usuarioId);
 
         if (!sobre.isActivo()) {
@@ -213,7 +218,6 @@ public class SobreService {
                 .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
                         usuarioId, sobreId);
 
-        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
         gastosActivos.forEach(gasto -> ejecucionesGasto.materializarVencidas(gasto, hoy));
 
         // 3. Cancelamos las obligaciones que todavía estén pendientes.
@@ -238,7 +242,7 @@ public class SobreService {
                             "Devolución por desactivación del sobre: "
                                     + sobre.getNombre());
 
-            movimientoPresupuestoService.retirar(usuarioId, retirada);
+            movimientoPresupuestoService.retirar(usuarioId, retirada, hoy);
         }
 
         // 6. Marcamos el sobre como desactivado.
@@ -267,7 +271,7 @@ public class SobreService {
                                 List.of(EstadoGastoRecurrenteEjecucion.PENDIENTE,
                                         EstadoGastoRecurrenteEjecucion.PENDIENTE_REVISION));
 
-        LocalDateTime fechaCancelacion = LocalDateTime.now();
+        var fechaCancelacion = tiempo.instante();
 
         for (GastoRecurrenteEjecucion ejecucion : obligacionesPendientes) {
             if (ejecucion.getEstado() == EstadoGastoRecurrenteEjecucion.PENDIENTE_REVISION
@@ -352,7 +356,7 @@ public class SobreService {
                 sobre.getPresupuestoMensual(),
                 sobre.getPrioridad(),
                 sobre.isActivo(),
-                sobre.getFechaCreacion());
+                TiempoNegocio.horaMadrid(sobre.getFechaCreacion()));
     }
 }
 

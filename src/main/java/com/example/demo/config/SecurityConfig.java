@@ -1,5 +1,6 @@
 package com.example.demo.config;
 
+import java.time.Clock;
 import java.util.Base64;
 
 import javax.crypto.SecretKey;
@@ -34,7 +35,7 @@ public class SecurityConfig {
   }
 
   @Bean
-  public JwtDecoder jwtDecoder(@Value("${app.jwt.secret}") String secret) {
+  public JwtDecoder jwtDecoder(@Value("${app.jwt.secret}") String secret, Clock reloj) {
 
     byte[] keyBytes = Base64.getDecoder().decode(secret);
 
@@ -43,6 +44,7 @@ public class SecurityConfig {
     NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
     JwtTimestampValidator fechas = new JwtTimestampValidator();
     fechas.setAllowEmptyExpiryClaim(false);
+    fechas.setClock(reloj);
     decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(
         fechas,
         new JwtIssuerValidator(JwtService.EMISOR),

@@ -38,6 +38,7 @@ import com.example.demo.seguridad.JwtService;
 import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -69,15 +70,15 @@ class AsignacionMensualTransaccionesTests {
 
   @BeforeEach
   void registrarUsuarioSinteticoConPrevisionSinAbono() {
-    periodo = YearMonth.now();
+    periodo = YearMonth.now(RelojPruebas.MADRID);
     String email = "transacciones-asignacion-" + UUID.randomUUID() + "@example.test";
     usuarioId = usuarios.registrarUsuario(new RegistroUsuarioRequest(
         "Prueba de asignaciones transaccionales", email, "contrasena-sintetica")).id();
     autorizacion = "Bearer " + jwt.generarToken(usuarioId, email);
     // La previsión permite crear los sobres sin que su alta tenga fondos para asignar.
     assertThat(jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, 'Previsión futura', 1000, 1, true, :creacion)
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, 'Previsión futura', 1000, 1, true, CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:creacion AS date))
         """).param("usuario", usuarioId).param("creacion", periodo.plusMonths(1).atDay(1).atStartOfDay())
         .update()).isOne();
   }

@@ -104,7 +104,7 @@ public interface MovimientoPresupuestoRepository
 		            mp.concepto AS concepto,
 		            mp.importe AS importe,
 		            mp.fecha AS fecha,
-		            NULL::TIMESTAMP AS fecha_creacion
+		            NULL::TIMESTAMPTZ AS fecha_creacion
 		        FROM movimientos_presupuesto mp
 		        WHERE mp.usuario_id = :usuarioId
 		          AND mp.sobre_id = :sobreId

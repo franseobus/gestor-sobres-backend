@@ -11,14 +11,14 @@ public interface GastoRecurrenteEjecucionIntentoRepository
         extends JpaRepository<GastoRecurrenteEjecucionIntento, Long> {
 
     List<GastoRecurrenteEjecucionIntento>
-            findAllByEjecucion_IdOrderByFechaIntentoAsc(Long ejecucionId);
+            findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(Long ejecucionId);
 
     @Query("""
             SELECT i
             FROM GastoRecurrenteEjecucionIntento i
             JOIN FETCH i.ejecucion e
             WHERE e.gastoRecurrente.id = :gastoId
-            ORDER BY i.fechaIntento ASC, e.periodo ASC
+            ORDER BY i.fechaIntento ASC, i.id ASC
             """)
     List<GastoRecurrenteEjecucionIntento>
             findAllByGastoRecurrenteIdOrderByFechaIntentoAsc(

@@ -596,15 +596,15 @@ class MensajesFallosRecurrentesTests {
           VALUES (:usuario, 'Sobre M4', 30, 1, true, :fecha) RETURNING id
           """).param("usuario", usuario).param("fecha", VENCIMIENTO.atStartOfDay()).query(Long.class).single();
       configuracion = jdbc.sql("""
-          INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion)
-          VALUES (:usuario, :sobre, :nombre, 30, 1, true, :fecha) RETURNING id
+          INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+          VALUES (:usuario, :sobre, :nombre, 30, 1, true, CAST(:fecha AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:fecha AS date)) RETURNING id
           """).param("usuario", usuario).param("sobre", sobre).param("nombre", nombre).param("fecha", VENCIMIENTO.atStartOfDay())
           .query(Long.class).single();
       assertThat(gastos.generarObligaciones(usuario, VENCIMIENTO)).isOne();
     } else {
       configuracion = jdbc.sql("""
-          INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-          VALUES (:usuario, :nombre, 30, 1, true, :fecha) RETURNING id
+          INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+          VALUES (:usuario, :nombre, 30, 1, true, CAST(:fecha AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:fecha AS date)) RETURNING id
           """).param("usuario", usuario).param("nombre", nombre).param("fecha", VENCIMIENTO.atStartOfDay()).query(Long.class).single();
       assertThat(ingresos.generarObligaciones(usuario, VENCIMIENTO)).isOne();
     }

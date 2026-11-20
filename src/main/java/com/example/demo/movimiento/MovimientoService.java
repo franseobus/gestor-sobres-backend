@@ -31,6 +31,7 @@ import com.example.demo.recurrente.EvidenciaRecurrencia;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.ValidadorSobreActivo;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
@@ -48,6 +49,7 @@ public class MovimientoService {
     private final MovimientoPresupuestoService movimientoPresupuestoService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final BloqueoEjecucionRecurrente bloqueoEjecucion;
+    private final TiempoNegocio tiempo;
 
     public MovimientoService(
             MovimientoRepository movimientoRepository,
@@ -57,7 +59,9 @@ public class MovimientoService {
             AsignacionMensualService asignacionMensualService,
             MovimientoPresupuestoService movimientoPresupuestoService,
             BloqueoFinancieroUsuario bloqueoFinanciero,
-            BloqueoEjecucionRecurrente bloqueoEjecucion) {
+            BloqueoEjecucionRecurrente bloqueoEjecucion,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.movimientoRepository = movimientoRepository;
         this.usuarioRepository = usuarioRepository;
@@ -119,6 +123,7 @@ public class MovimientoService {
         Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        LocalDate hoy = tiempo.hoy();
 
         Sobre sobre = obtenerSobreOpcional(request.sobreId(), usuarioId);
         ValidadorSobreActivo.validar(sobre, usuarioId);
@@ -141,6 +146,7 @@ public class MovimientoService {
         movimiento.setImporte(request.importe());
         movimiento.setFecha(request.fecha());
 
+        movimiento.setFechaCreacion(tiempo.instante());
         Movimiento guardado = movimientoRepository.save(movimiento);
 
         entityManager.flush();
@@ -150,11 +156,11 @@ public class MovimientoService {
                     usuarioId,
                     sobre,
                     coberturaPreparada,
-                    guardado);
+                    guardado, hoy);
         }
 
         if (guardado.getTipo() == TipoMovimiento.INGRESO) {
-            asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+            asignacionMensualService.procesarAsignacionesConFecha(usuarioId, hoy);
         }
 
         entityManager.flush();
@@ -236,7 +242,8 @@ public class MovimientoService {
             Long usuarioId,
             Sobre sobreDestino,
             CoberturaPreparada coberturaPreparada,
-            Movimiento movimientoEconomico) {
+            Movimiento movimientoEconomico,
+            LocalDate hoy) {
 
         if (sobreDestino != null
                 && coberturaPreparada.importeAsignar()
@@ -247,7 +254,7 @@ public class MovimientoService {
                     sobreDestino.getId(),
                     coberturaPreparada.importeAsignar(),
                     "Cobertura automática de gasto",
-                    movimientoEconomico);
+                    movimientoEconomico, hoy);
         }
 
         List<CoberturaMovimientoRequest> coberturas =
@@ -265,7 +272,7 @@ public class MovimientoService {
                             sobreDestino.getId(),
                             cobertura.importe(),
                             "Cobertura de gasto",
-                            movimientoEconomico);
+                            movimientoEconomico, hoy);
 
                 } else {
 
@@ -274,7 +281,7 @@ public class MovimientoService {
                             cobertura.sobreOrigenId(),
                             cobertura.importe(),
                             "Cobertura de gasto sin sobre",
-                            movimientoEconomico);
+                            movimientoEconomico, hoy);
                 }
             }
         }
@@ -367,6 +374,7 @@ public class MovimientoService {
             MovimientoRequest request) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         Movimiento movimiento = movimientoRepository
                 .findByIdAndUsuario_Id(movimientoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -402,12 +410,13 @@ public class MovimientoService {
         Movimiento compensacionTemporal =
                 crearMovimientoCompensacionTemporal(movimiento);
 
+        compensacionTemporal.setFechaCreacion(tiempo.instante());
         movimientoRepository.save(compensacionTemporal);
 
         entityManager.flush();
 
         Set<Long> sobresAfectados = new LinkedHashSet<>(
-                movimientoPresupuestoService.compensarOperacionesPorMovimiento(usuarioId, movimiento));
+                movimientoPresupuestoService.compensarOperacionesPorMovimiento(usuarioId, movimiento, hoy));
         entityManager.flush();
 
         CoberturaPreparada coberturaPreparada = null;
@@ -438,7 +447,7 @@ public class MovimientoService {
                     usuarioId,
                     nuevoSobre,
                     coberturaPreparada,
-                    movimiento);
+                    movimiento, hoy);
             if (coberturaPreparada.coberturas() != null) {
                 for (var cobertura : coberturaPreparada.coberturas()) {
                     sobresAfectados.add(cobertura.sobreOrigenId());
@@ -581,6 +590,7 @@ public class MovimientoService {
         movimiento.setIngresoRecurrente(ingreso);
         movimiento.setPeriodoRecurrente(periodo);
 
+        movimiento.setFechaCreacion(tiempo.instante());
         movimientoRepository.save(movimiento);
 
         entityManager.flush();
@@ -591,6 +601,12 @@ public class MovimientoService {
     @Transactional
     public boolean registrarEjecucionGastoRecurrente(
             GastoRecurrenteEjecucion solicitada) {
+        return registrarEjecucionGastoRecurrente(solicitada, null);
+    }
+
+    @Transactional
+    public boolean registrarEjecucionGastoRecurrente(
+            GastoRecurrenteEjecucion solicitada, LocalDate fechaDelegada) {
 
         var persistida = bloqueoEjecucion.bloquearGasto(solicitada.getId());
         if (persistida.isEmpty()) {
@@ -601,6 +617,7 @@ public class MovimientoService {
                 || !EvidenciaRecurrencia.snapshotValido(ejecucion)) {
             return false;
         }
+        LocalDate hoy = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
         Long usuarioId = gasto.getUsuario().getId();
 
@@ -647,6 +664,7 @@ public class MovimientoService {
         movimiento.setGastoRecurrente(gasto);
         movimiento.setPeriodoRecurrente(periodo);
 
+        movimiento.setFechaCreacion(tiempo.instante());
         Movimiento guardado = movimientoRepository.save(movimiento);
 
         entityManager.flush();
@@ -655,7 +673,7 @@ public class MovimientoService {
                 usuarioId,
                 sobre,
                 coberturaPreparada,
-                guardado);
+                guardado, hoy);
 
         entityManager.flush();
 
@@ -709,6 +727,6 @@ public class MovimientoService {
                 movimiento.getFecha(),
                 sobre != null ? sobre.getId() : null,
                 sobre != null ? sobre.getNombre() : null,
-                movimiento.getFechaCreacion());
+                TiempoNegocio.horaMadrid(movimiento.getFechaCreacion()));
     }
 }

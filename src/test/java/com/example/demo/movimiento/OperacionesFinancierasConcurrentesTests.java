@@ -47,6 +47,7 @@ import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.EjecutorConcurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
@@ -230,7 +231,7 @@ class OperacionesFinancierasConcurrentesTests {
         new GastoRequest("Recurrente A", euros("60"), (short) 1, sobre)).id();
     Long gastoB = gastosRecurrentes.crearGasto(usuarioId,
         new GastoRequest("Recurrente B", euros("60"), (short) 1, sobre)).id();
-    LocalDate periodo = YearMonth.now().plusMonths(1).atDay(1);
+    LocalDate periodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
     ejecucionesGastos.generarObligaciones(periodo);
     Long ejecucionA = ejecucionGastoRepository.findByGastoRecurrente_IdAndPeriodo(gastoA, periodo)
         .orElseThrow().getId();
@@ -250,7 +251,7 @@ class OperacionesFinancierasConcurrentesTests {
         List.of(apunte(null, "INGRESO", "Ingreso mensual", "120"),
             apunte(null, "GASTO", "Gasto inicial", "20"),
             apunte(sobre, "GASTO", "Recurrente A", "60")),
-        List.of(apunte(sobre, "ASIGNACION", "Asignación mensual " + YearMonth.now(), "100")));
+        List.of(apunte(sobre, "ASIGNACION", "Asignación mensual " + YearMonth.now(RelojPruebas.MADRID), "100")));
   }
 
   @Test
@@ -277,7 +278,7 @@ class OperacionesFinancierasConcurrentesTests {
         euros("100"), euros("60"), 2)).id();
     Long gasto = gastosRecurrentes.crearGasto(usuarioId,
         new GastoRequest("Recurrente", euros("60"), (short) 1, origen)).id();
-    LocalDate periodo = YearMonth.now().plusMonths(1).atDay(1);
+    LocalDate periodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
     ejecucionesGastos.generarObligaciones(periodo);
     Long ejecucion = ejecucionGastoRepository.findByGastoRecurrente_IdAndPeriodo(gasto, periodo)
         .orElseThrow().getId();

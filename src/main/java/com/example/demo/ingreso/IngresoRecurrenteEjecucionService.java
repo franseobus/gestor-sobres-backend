@@ -3,7 +3,6 @@ package com.example.demo.ingreso;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.LocalDateTime;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -14,7 +13,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 import jakarta.persistence.EntityManager;
@@ -32,6 +33,7 @@ public class IngresoRecurrenteEjecucionService {
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final EntityManager entityManager;
     private final TransactionTemplate transaccion;
+    private final TiempoNegocio tiempo;
 
     public IngresoRecurrenteEjecucionService(
             IngresoRepository ingresoRepository,
@@ -40,7 +42,9 @@ public class IngresoRecurrenteEjecucionService {
             IngresoRecurrenteEjecucionFalloService falloService,
             BloqueoFinancieroUsuario bloqueoFinanciero,
             EntityManager entityManager,
-            PlatformTransactionManager gestorTransacciones) {
+            PlatformTransactionManager gestorTransacciones,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.ingresoRepository = ingresoRepository;
         this.ejecucionRepository = ejecucionRepository;
@@ -128,12 +132,12 @@ public class IngresoRecurrenteEjecucionService {
                     fechaEjecucion);
 
         } catch (Exception ex) {
-
+            var fechaIntento = tiempo.instante();
             DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_ingreso_inicial", ejecucionId, ex);
 
             try {
 
-                falloService.registrarIntentoFallido(ejecucionId);
+                falloService.registrarIntentoFallido(ejecucionId, fechaIntento);
 
             } catch (Exception falloEx) {
 
@@ -163,12 +167,21 @@ public class IngresoRecurrenteEjecucionService {
     @Transactional(propagation = Propagation.NEVER)
     public int generarObligaciones(Long usuarioId, LocalDate fechaActual) {
         return transaccion.execute(
-                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual, null));
     }
 
-    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
+    @Transactional(propagation = Propagation.NEVER)
+    public int generarObligacionesDelCiclo(Long usuarioId, CorteRecurrente corte) {
+        return transaccion.execute(
+                estado -> generarObligacionesDelUsuario(usuarioId, corte.fecha(), corte));
+    }
+
+    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual, CorteRecurrente corte) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        if (corte != null) {
+            corte.validar(tiempo.hoy());
+        }
         List<IngresoRecurrente> ingresos =
                 ingresoRepository.buscarIngresosActivosOrdenados(usuarioId);
 
@@ -255,6 +268,15 @@ public class IngresoRecurrenteEjecucionService {
 
     @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(Long usuarioId, LocalDate fechaActual) {
+        return procesarPendientes(usuarioId, fechaActual, null);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public int procesarPendientesDelCiclo(Long usuarioId, CorteRecurrente corte) {
+        return procesarPendientes(usuarioId, corte.fecha(), corte);
+    }
+
+    private int procesarPendientes(Long usuarioId, LocalDate fechaActual, CorteRecurrente corte) {
         List<Long> pendientes =
                 ejecucionRepository.buscarIdsEjecucionesPendientes(
                         usuarioId,
@@ -265,14 +287,20 @@ public class IngresoRecurrenteEjecucionService {
 
         for (Long ejecucionId : pendientes) {
             try {
-                if (intentoService.intentarEjecutar(ejecucionId, fechaActual)) {
+                boolean ejecutado = corte == null
+                        ? intentoService.intentarEjecutar(ejecucionId, fechaActual)
+                        : intentoService.intentarEjecutarDelCiclo(ejecucionId, corte);
+                if (ejecutado) {
                     ejecucionesCorrectas++;
                 }
+            } catch (CorteRecurrente.CambioDeDia cambio) {
+                throw cambio;
             } catch (RuntimeException ex) {
+                var fechaIntento = tiempo.instante();
                 DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_ingreso", ejecucionId, ex);
                 // El intento ya terminó su transacción. El registro de fallo usa otra.
                 try {
-                    falloService.registrarIntentoFallido(ejecucionId);
+                    falloService.registrarIntentoFallido(ejecucionId, fechaIntento);
                 } catch (RuntimeException falloEx) {
                     DiagnosticoFalloRecurrente.registrar(logger, "registro_fallo_ingreso", ejecucionId, falloEx);
                 }

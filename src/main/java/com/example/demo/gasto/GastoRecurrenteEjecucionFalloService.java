@@ -2,7 +2,7 @@
 
 package com.example.demo.gasto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -39,7 +39,7 @@ public class GastoRecurrenteEjecucionFalloService {
     }
 
     @Transactional
-    public void registrarIntentoFallido(Long ejecucionId, MotivoFalloRecurrente motivo) {
+    public void registrarIntentoFallido(Long ejecucionId, MotivoFalloRecurrente motivo, Instant fechaIntento) {
 
         Optional<Long> usuarioId = ejecucionRepository.buscarUsuarioId(ejecucionId);
         if (usuarioId.isEmpty()) {
@@ -61,15 +61,16 @@ public class GastoRecurrenteEjecucionFalloService {
             return;
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
-
         Integer intentos = ejecucion.getNumeroIntentos();
 
         ejecucion.setNumeroIntentos(
                 (intentos == null ? 0 : intentos) + 1);
 
-        ejecucion.setFechaUltimoIntento(ahora);
-        ejecucion.setUltimoError(motivo.mensaje());
+        Instant ultimoIntento = ejecucion.getFechaUltimoIntento();
+        if (ultimoIntento == null || fechaIntento.isAfter(ultimoIntento)) {
+            ejecucion.setFechaUltimoIntento(fechaIntento);
+            ejecucion.setUltimoError(motivo.mensaje());
+        }
 
         ejecucionRepository.save(ejecucion);
 
@@ -77,7 +78,7 @@ public class GastoRecurrenteEjecucionFalloService {
                 new GastoRecurrenteEjecucionIntento();
 
         intento.setEjecucion(ejecucion);
-        intento.setFechaIntento(ahora);
+        intento.setFechaIntento(fechaIntento);
         intento.setResultado(
                 ResultadoGastoRecurrenteIntento.FALLIDO);
         intento.setError(motivo.mensaje());

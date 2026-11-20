@@ -2,7 +2,6 @@
 package com.example.demo.gasto;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -14,8 +13,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.recurrente.MotivoFalloRecurrente;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
@@ -30,6 +31,7 @@ public class GastoRecurrenteEjecucionService {
     private final GastoRecurrenteEjecucionFalloService falloService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
     private final TransactionTemplate transaccion;
+    private final TiempoNegocio tiempo;
 
     public GastoRecurrenteEjecucionService(
             GastoRepository gastoRepository,
@@ -37,7 +39,9 @@ public class GastoRecurrenteEjecucionService {
             GastoRecurrenteEjecucionIntentoService intentoService,
             GastoRecurrenteEjecucionFalloService falloService,
             BloqueoFinancieroUsuario bloqueoFinanciero,
-            PlatformTransactionManager gestorTransacciones) {
+            PlatformTransactionManager gestorTransacciones,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.gastoRepository = gastoRepository;
         this.ejecucionRepository = ejecucionRepository;
@@ -59,12 +63,21 @@ public class GastoRecurrenteEjecucionService {
     @Transactional(propagation = Propagation.NEVER)
     public int generarObligaciones(Long usuarioId, LocalDate fechaActual) {
         return transaccion.execute(
-                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual));
+                estado -> generarObligacionesDelUsuario(usuarioId, fechaActual, null));
     }
 
-    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual) {
+    @Transactional(propagation = Propagation.NEVER)
+    public int generarObligacionesDelCiclo(Long usuarioId, CorteRecurrente corte) {
+        return transaccion.execute(
+                estado -> generarObligacionesDelUsuario(usuarioId, corte.fecha(), corte));
+    }
+
+    private int generarObligacionesDelUsuario(Long usuarioId, LocalDate fechaActual, CorteRecurrente corte) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        if (corte != null) {
+            corte.validar(tiempo.hoy());
+        }
         List<GastoRecurrente> gastos =
                 gastoRepository.buscarGastosActivosOrdenados(usuarioId);
 
@@ -148,6 +161,15 @@ public class GastoRecurrenteEjecucionService {
 
     @Transactional(propagation = Propagation.NEVER)
     public int procesarEjecucionesPendientes(Long usuarioId, LocalDate fechaActual) {
+        return procesarPendientes(usuarioId, fechaActual, null);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public int procesarPendientesDelCiclo(Long usuarioId, CorteRecurrente corte) {
+        return procesarPendientes(usuarioId, corte.fecha(), corte);
+    }
+
+    private int procesarPendientes(Long usuarioId, LocalDate fechaActual, CorteRecurrente corte) {
         List<Long> pendientes =
                 ejecucionRepository.buscarIdsEjecucionesPendientes(
                         usuarioId,
@@ -158,17 +180,23 @@ public class GastoRecurrenteEjecucionService {
 
         for (Long ejecucionId : pendientes) {
             try {
-                if (intentoService.intentarEjecutar(ejecucionId, fechaActual)) {
+                boolean ejecutado = corte == null
+                        ? intentoService.intentarEjecutar(ejecucionId, fechaActual)
+                        : intentoService.intentarEjecutarDelCiclo(ejecucionId, corte);
+                if (ejecutado) {
                     ejecucionesRealizadas++;
                 }
+            } catch (CorteRecurrente.CambioDeDia cambio) {
+                throw cambio;
             } catch (RuntimeException ex) {
+                var fechaIntento = tiempo.instante();
                 var motivo = MotivoFalloRecurrente.clasificarGasto(ex);
                 boolean sinFondos = motivo == MotivoFalloRecurrente.SALDO_INSUFICIENTE;
                 if (!sinFondos) {
                     DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_gasto", ejecucionId, ex);
                 }
                 try {
-                    falloService.registrarIntentoFallido(ejecucionId, motivo);
+                    falloService.registrarIntentoFallido(ejecucionId, motivo, fechaIntento);
                 } catch (RuntimeException errorRegistro) {
                     DiagnosticoFalloRecurrente.registrar(logger, "registro_fallo_gasto", ejecucionId, errorRegistro);
                     if (usuarioId != null && sinFondos) {

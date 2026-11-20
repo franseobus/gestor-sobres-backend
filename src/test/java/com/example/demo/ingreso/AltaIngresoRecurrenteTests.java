@@ -4,12 +4,10 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.Answers.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mockStatic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,7 +16,6 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +27,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
@@ -52,6 +50,7 @@ import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.EjecutorConcurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -60,10 +59,10 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout = '30s'")
 @IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AltaIngresoRecurrenteTests {
 
-  private static final ZoneId MADRID = ZoneId.of("Europe/Madrid");
   private static final LocalDate PERIODO = LocalDate.of(2026, 2, 1);
   private static final LocalDate ALTA = PERIODO.withDayOfMonth(10);
   private static final LocalDate RECUPERACION = ALTA.plusDays(1);
@@ -81,6 +80,7 @@ class AltaIngresoRecurrenteTests {
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper json;
   @Autowired private JdbcClient jdbc;
+  @Autowired private RelojPruebas reloj;
   @Autowired private SobreService sobres;
   @Autowired private MovimientoPresupuestoService presupuesto;
   @Autowired private CicloRecurrenteUsuario ciclo;
@@ -90,23 +90,13 @@ class AltaIngresoRecurrenteTests {
   @MockitoSpyBean private IngresoRecurrenteEjecucionService ejecuciones;
 
   private Long usuarioId;
-  private String autorizacion;
+  private String email;
 
   @BeforeEach
-  void prepararUsuarioYFijarFechaDeCreacion() {
-    String email = "alta-recurrente-" + UUID.randomUUID() + "@example.test";
+  void prepararUsuario() {
+    email = "alta-recurrente-" + UUID.randomUUID() + "@example.test";
     usuarioId = usuarios.registrarUsuario(new RegistroUsuarioRequest(
         "Alta recurrente sintética", email, "contrasena-sintetica")).id();
-    autorizacion = "Bearer " + jwt.generarToken(usuarioId, email);
-
-    // La fecha de creación la genera PostgreSQL. Se fija en la misma transacción del INSERT sintético.
-    doAnswer(invocacion -> {
-      IngresoRecurrente guardado = configuraciones.saveAndFlush(invocacion.getArgument(0));
-      assertThat(jdbc.sql("UPDATE ingresos_recurrentes SET fecha_creacion = :fecha WHERE id = :id")
-          .param("fecha", ALTA.atStartOfDay()).param("id", guardado.getId()).update()).isOne();
-      return guardado;
-    }).when(configuraciones).save(argThat((IngresoRecurrente ingreso) ->
-        ingreso != null && NOMBRE.equals(ingreso.getNombre()) && usuarioId.equals(ingreso.getUsuario().getId())));
   }
 
   @Test
@@ -367,29 +357,27 @@ class AltaIngresoRecurrenteTests {
 
   private ResultActions enviarPeticionAlta() throws Exception {
     return mvc.perform(post("/api/ingresos-recurrentes")
-        .header(HttpHeaders.AUTHORIZATION, autorizacion).contentType(MediaType.APPLICATION_JSON)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt.generarToken(usuarioId, email)).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsBytes(new IngresoRequest(NOMBRE, IMPORTE))));
   }
 
   private void ejecutarCiclo(LocalDate fecha) throws Exception {
     enFecha(fecha, () -> {
-      assertThat(ciclo.procesar(usuarioId, fecha)).isTrue();
+      assertThat(ciclo.procesar(usuarioId)).isTrue();
       return null;
     });
   }
 
-  private static <T> T enFecha(LocalDate fecha, OperacionEnFecha<T> operacion) throws Exception {
-    try (var reloj = mockStatic(LocalDate.class, CALLS_REAL_METHODS)) {
-      reloj.when(() -> LocalDate.now(MADRID)).thenReturn(fecha);
-      reloj.when(LocalDate::now).thenReturn(fecha);
+  private <T> T enFecha(LocalDate fecha, OperacionEnFecha<T> operacion) throws Exception {
+    try (var alcance = reloj.fijar(RelojPruebas.marcaMadrid(fecha.atStartOfDay()).toInstant())) {
       return operacion.ejecutar();
     }
   }
 
   private Long prepararSobre() throws Exception {
     assertThat(jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, 'Previsión de otro periodo', 100, 1, true, :creacion)
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, 'Previsión de otro periodo', 100, 1, true, CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:creacion AS date))
         """).param("usuario", usuarioId).param("creacion", PERIODO.plusMonths(1).atStartOfDay()).update()).isOne();
     return enFecha(ALTA, () -> sobres.crearSobre(usuarioId,
         new CrearSobreRequest("Sobre de prueba A6", null, null, null, BigDecimal.ZERO, PRESUPUESTO, 1)).id());
@@ -402,7 +390,8 @@ class AltaIngresoRecurrenteTests {
 
   private static void comprobarConfiguracion(Map<String, Object> fila, LocalDate ultimaEjecucion) {
     assertThat(fila).containsEntry("nombre", NOMBRE).containsEntry("importe", IMPORTE).containsEntry("activo", true)
-        .containsEntry("dia_mes", 1).containsEntry("fecha_creacion", ALTA.atStartOfDay())
+        .containsEntry("dia_mes", 1).containsEntry("fecha_creacion", RelojPruebas.marcaMadrid(ALTA.atStartOfDay()).toInstant())
+        .containsEntry("fecha_alta_negocio", ALTA)
         .containsEntry("ultima_ejecucion", ultimaEjecucion);
   }
 
@@ -459,7 +448,7 @@ class AltaIngresoRecurrenteTests {
 
   private List<Map<String, Object>> leerConfiguraciones() {
     return filas("""
-        SELECT id, usuario_id, nombre, importe, activo, dia_mes, fecha_creacion, ultima_ejecucion
+        SELECT id, usuario_id, nombre, importe, activo, dia_mes, fecha_creacion, fecha_alta_negocio, ultima_ejecucion
         FROM ingresos_recurrentes WHERE usuario_id = :usuario ORDER BY id
         """);
   }
@@ -480,7 +469,7 @@ class AltaIngresoRecurrenteTests {
     var filas = jdbc.sql(consulta).param("usuario", usuarioId).query().listOfRows();
     filas.forEach(fila -> fila.replaceAll((columna, valor) -> switch (valor) {
       case Date fecha -> fecha.toLocalDate();
-      case Timestamp marcaTemporal -> marcaTemporal.toLocalDateTime();
+      case Timestamp marcaTemporal -> marcaTemporal.toInstant();
       case null, default -> valor;
     }));
     return filas;

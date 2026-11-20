@@ -1,5 +1,7 @@
 package com.example.demo.movimiento;
 
+import java.time.Instant;
+
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -38,8 +40,8 @@ public class Movimiento {
   @Column(name = "fecha", nullable = false)
   private LocalDate fecha;
 
-  @Column(name = "fecha_creacion", nullable = false, insertable = false, updatable = false)
-  private java.time.LocalDateTime fechaCreacion;
+  @Column(name = "fecha_creacion", nullable = false, updatable = false)
+  private Instant fechaCreacion;
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "ingreso_recurrente_id")
@@ -106,8 +108,12 @@ public class Movimiento {
     this.fecha = fecha;
   }
 
-  public java.time.LocalDateTime getFechaCreacion() {
+  public Instant getFechaCreacion() {
     return fechaCreacion;
+  }
+
+  public void setFechaCreacion(Instant fechaCreacion) {
+    this.fechaCreacion = fechaCreacion;
   }
 
   public IngresoRecurrente getIngresoRecurrente() {

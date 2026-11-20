@@ -44,6 +44,7 @@ import com.example.demo.presupuesto.MovimientoPresupuestoService;
 import com.example.demo.seguridad.JwtService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -81,7 +82,7 @@ class BajaSobreTests {
     Long sobreId = crearSobre(titular, "80", "60");
     Long gastoId = crearGastoRecurrente(sobreId, "Primer gasto recurrente");
     Long segundoGastoId = crearGastoRecurrente(sobreId, "Segundo gasto recurrente");
-    LocalDate primerPeriodo = YearMonth.now().plusMonths(1).atDay(1);
+    LocalDate primerPeriodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
     LocalDate segundoPeriodo = primerPeriodo.plusMonths(1);
     ejecuciones.generarObligaciones(segundoPeriodo);
     Long ejecutada = idObligacion(gastoId, primerPeriodo);
@@ -211,7 +212,7 @@ class BajaSobreTests {
     ingresos.crearIngreso(titular.id(), new IngresoRequest("Ingreso mensual", new BigDecimal("100")));
     Long sobreId = crearSobre(titular, "0", "60");
     Long gastoId = crearGastoRecurrente(sobreId, "Gasto recurrente");
-    LocalDate periodo = YearMonth.now().plusMonths(1).atDay(1);
+    LocalDate periodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
     ejecuciones.generarObligaciones(periodo);
     Long pendiente = idObligacion(gastoId, periodo);
     // Dos ingresos válidos superan juntos la precisión de una única retirada NUMERIC(12,2).

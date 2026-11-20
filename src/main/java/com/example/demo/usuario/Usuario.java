@@ -1,7 +1,7 @@
 
 package com.example.demo.usuario;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Objects;
 
 import jakarta.persistence.Column;
@@ -29,7 +29,7 @@ public class Usuario {
     private String contrasena;
 
     @Column(name = "fecha_creacion", nullable = false)
-    private LocalDateTime fechaCreacion;
+    private Instant fechaCreacion;
 
     public Long getId() {
         return id;
@@ -63,11 +63,11 @@ public class Usuario {
         this.contrasena = contrasena;
     }
 
-    public LocalDateTime getFechaCreacion() {
+    public Instant getFechaCreacion() {
         return fechaCreacion;
     }
 
-    public void setFechaCreacion(LocalDateTime fechaCreacion) {
+    public void setFechaCreacion(Instant fechaCreacion) {
         this.fechaCreacion = fechaCreacion;
     }
 

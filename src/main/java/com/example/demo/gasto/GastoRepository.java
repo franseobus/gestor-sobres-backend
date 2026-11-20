@@ -33,7 +33,7 @@ public interface GastoRepository extends JpaRepository<GastoRecurrente, Long> {
     // btrim usa los puntos de código de Character.isWhitespace en Java 25.
     // El aviso de V15 conserva el descarte histórico sin comparar fechas locales de relojes distintos.
     @Query(value = """
-            SELECT g.id AS "gastoId", CAST(MAX(m.fecha_creacion) AS date) AS fecha
+            SELECT g.id AS "gastoId", CAST(MAX(m.fecha_creacion) AT TIME ZONE 'Europe/Madrid' AS date) AS fecha
             FROM gastos_recurrentes g
             JOIN gastos_recurrentes_ejecuciones e ON e.gasto_recurrente_id = g.id
             JOIN movimientos m ON m.id = e.movimiento_id
@@ -47,8 +47,8 @@ public interface GastoRepository extends JpaRepository<GastoRecurrente, Long> {
               AND m.importe = e.importe AND m.concepto = e.nombre
               AND btrim(e.nombre, U&'\\0009\\000A\\000B\\000C\\000D\\001C\\001D\\001E\\001F\\0020\\1680'
                                || U&'\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2008\\2009\\200A\\2028\\2029\\205F\\3000') <> ''
-              AND e.fecha_programada >= CAST(g.fecha_creacion AS date)
-              AND e.periodo = CAST(date_trunc('month', e.fecha_programada) AS date)
+              AND e.fecha_programada >= g.fecha_alta_negocio
+              AND e.periodo = CAST(date_trunc('month', CAST(e.fecha_programada AS timestamp without time zone)) AS date)
               AND m.fecha >= e.fecha_programada
               AND NOT EXISTS (
                   SELECT 1

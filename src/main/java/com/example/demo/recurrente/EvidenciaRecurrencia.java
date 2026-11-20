@@ -2,7 +2,6 @@ package com.example.demo.recurrente;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Objects;
 
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
@@ -19,20 +18,20 @@ public final class EvidenciaRecurrencia {
         return ejecucion.getMovimiento() == null && ejecucion.getSobre() != null
                 && gasto.getUsuario().getId().equals(ejecucion.getSobre().getUsuario().getId())
                 && datosValidos(ejecucion.getNombre(), ejecucion.getImporte(), ejecucion.getPeriodo(),
-                        ejecucion.getFechaProgramada(), gasto.getFechaCreacion());
+                        ejecucion.getFechaProgramada(), gasto.getFechaAltaNegocio());
     }
 
     public static boolean snapshotValido(IngresoRecurrenteEjecucion ejecucion) {
         return ejecucion.getMovimiento() == null
                 && datosValidos(ejecucion.getNombre(), ejecucion.getImporte(), ejecucion.getPeriodo(),
-                        ejecucion.getFechaProgramada(), ejecucion.getIngresoRecurrente().getFechaCreacion());
+                        ejecucion.getFechaProgramada(), ejecucion.getIngresoRecurrente().getFechaAltaNegocio());
     }
 
     private static boolean datosValidos(String nombre, BigDecimal importe, LocalDate periodo, LocalDate programada,
-            LocalDateTime creacion) {
+            LocalDate alta) {
         return nombre != null && !nombre.isBlank() && importe != null && importe.signum() > 0
-                && periodo.equals(programada.withDayOfMonth(1)) && creacion != null
-                && !programada.isBefore(creacion.toLocalDate());
+                && periodo.equals(programada.withDayOfMonth(1)) && alta != null
+                && !programada.isBefore(alta);
     }
 
     public static boolean acreditaOrigen(GastoRecurrenteEjecucion ejecucion, Movimiento movimiento) {

@@ -5,19 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.mockito.Answers.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mockStatic;
 
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -71,6 +69,7 @@ import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.SobreService;
 import com.example.demo.support.EjecutorConcurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioRepository;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
@@ -79,9 +78,9 @@ import jakarta.persistence.EntityManager;
 
 @SpringBootTest
 @IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
 class RecuperacionHistoricaTests {
 
-  private static final ZoneId MADRID = ZoneId.of("Europe/Madrid");
   private static final LocalDate HOY = LocalDate.of(2026, 4, 10);
   private static final LocalDate INICIO = LocalDate.of(2026, 1, 15);
   private static final LocalDate FEBRERO = LocalDate.of(2026, 2, 1);
@@ -107,6 +106,7 @@ class RecuperacionHistoricaTests {
   @Autowired private GastoRecurrenteEjecucionIntentoService intentoGasto;
   @Autowired private NotificacionService notificaciones;
   @Autowired private JdbcClient jdbc;
+  @Autowired private RelojPruebas reloj;
   @Autowired private MovimientoService movimientos;
   @Autowired private PlatformTransactionManager gestorTransacciones;
   @Autowired private EntityManager entityManager;
@@ -600,7 +600,7 @@ class RecuperacionHistoricaTests {
     var baja = estado();
     assertThat(configuracion(baja.sobres(), sobre)).containsEntry("activo", false);
     assertThat(configuracion(baja.obligacionesGasto(), conocida)).containsEntry("estado", "CANCELADO")
-        .containsEntry("numero_intentos", 1).containsEntry("fecha_cancelacion", HOY.atTime(12, 30));
+        .containsEntry("numero_intentos", 1).containsEntry("fecha_cancelacion", marcaProcesamiento(HOY));
     assertThat(configuracion(baja.obligacionesGasto(), desconocida))
         .isEqualTo(configuracion(antes.obligacionesGasto(), desconocida));
     comprobarFinanzasIguales(antes, baja);
@@ -892,14 +892,14 @@ class RecuperacionHistoricaTests {
 
   private static void comprobarCancelada(Map<String, Object> fila) {
     assertThat(fila).containsEntry("estado", "CANCELADO").containsEntry("numero_intentos", 0)
-        .containsEntry("fecha_cancelacion", HOY.atTime(12, 30)).containsEntry("movimiento_id", null);
+        .containsEntry("fecha_cancelacion", marcaProcesamiento(HOY)).containsEntry("movimiento_id", null);
   }
 
   private static List<Map<String, Object>> comprobarEjecuciones(Estado estado, Tipo tipo, Long recurrenteId,
       int cantidad, LocalDate procesamiento) {
     var intentos = estado.intentos(tipo);
     assertThat(intentos).hasSize(cantidad).allSatisfy(fila -> assertThat(fila)
-        .containsEntry("resultado", "EJECUTADO").containsEntry("fecha_intento", procesamiento.atTime(12, 30))
+        .containsEntry("resultado", "EJECUTADO").containsEntry("fecha_intento", marcaProcesamiento(procesamiento))
         .containsEntry("error", null));
     var movimientos = estado.movimientos().stream()
         .filter(fila -> recurrenteId.equals(fila.get(tipo.origen + "_recurrente_id")))
@@ -907,8 +907,8 @@ class RecuperacionHistoricaTests {
     assertThat(movimientos).hasSize(cantidad);
     assertThat(estado.obligaciones(tipo)).hasSize(cantidad).allSatisfy(fila -> {
       assertThat(fila).containsEntry("estado", "EJECUTADO").containsEntry("numero_intentos", 1)
-          .containsEntry("fecha_ejecucion", procesamiento.atTime(12, 30))
-          .containsEntry("fecha_ultimo_intento", procesamiento.atTime(12, 30)).containsEntry("ultimo_error", null);
+          .containsEntry("fecha_ejecucion", marcaProcesamiento(procesamiento))
+          .containsEntry("fecha_ultimo_intento", marcaProcesamiento(procesamiento)).containsEntry("ultimo_error", null);
       assertThat(intentos).filteredOn(intento -> intento.get("ejecucion_id").equals(fila.get("id"))).hasSize(1);
       assertThat(movimientos).filteredOn(mov -> mov.get("id").equals(fila.get("movimiento_id"))).singleElement()
           .satisfies(mov -> assertThat(mov).containsEntry("periodo_recurrente", fila.get("periodo"))
@@ -919,7 +919,7 @@ class RecuperacionHistoricaTests {
   }
 
   private void ejecutarCiclo(LocalDate fecha) {
-    enFecha(fecha, () -> assertThat(ciclo.procesar(usuarioId, fecha)).isTrue());
+    enFecha(fecha, () -> assertThat(ciclo.procesar(usuarioId)).isTrue());
   }
 
   private void recuperarAlArrancar() {
@@ -927,13 +927,12 @@ class RecuperacionHistoricaTests {
     enFecha(HOY, orquestador::recuperarObligacionesAlArrancar);
   }
 
-  private static void enFecha(LocalDate fecha, Runnable operacion) {
-    var horaReal = fecha.atTime(12, 30);
-    try (var reloj = mockStatic(LocalDate.class, CALLS_REAL_METHODS);
-         var relojEjecucion = mockStatic(LocalDateTime.class, CALLS_REAL_METHODS)) {
-      reloj.when(() -> LocalDate.now(MADRID)).thenReturn(fecha);
-      reloj.when(LocalDate::now).thenReturn(fecha);
-      relojEjecucion.when(LocalDateTime::now).thenReturn(horaReal);
+  private static Instant marcaProcesamiento(LocalDate fecha) {
+    return RelojPruebas.marcaMadrid(fecha.atTime(12, 30)).toInstant();
+  }
+
+  private void enFecha(LocalDate fecha, Runnable operacion) {
+    try (var alcance = reloj.fijar(marcaProcesamiento(fecha))) {
       operacion.run();
     }
   }
@@ -948,16 +947,16 @@ class RecuperacionHistoricaTests {
 
   private Long crearIngreso(String nombre, String importe, LocalDate creacion, boolean activo) {
     return jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, :nombre, :importe, 1, :activo, :fecha) RETURNING id
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, :nombre, :importe, 1, :activo, CAST(:fecha AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:fecha AS date)) RETURNING id
         """).param("usuario", usuarioId).param("nombre", nombre).param("importe", euros(importe))
         .param("fecha", creacion.atStartOfDay()).param("activo", activo).query(Long.class).single();
   }
 
   private Long crearGasto(String nombre, String importe, int dia, Long sobre, LocalDate creacion, boolean activo) {
     return jdbc.sql("""
-        INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, :sobre, :nombre, :importe, :dia, :activo, :fecha) RETURNING id
+        INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, :sobre, :nombre, :importe, :dia, :activo, CAST(:fecha AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:fecha AS date)) RETURNING id
         """).param("usuario", usuarioId).param("sobre", sobre).param("nombre", nombre).param("importe", euros(importe))
         .param("dia", dia).param("fecha", creacion.atStartOfDay()).param("activo", activo).query(Long.class).single();
   }
@@ -970,13 +969,13 @@ class RecuperacionHistoricaTests {
         VALUES (:usuario, :sobre, :tipo, :nombre, :importe, :fecha, :gasto, :periodo, :creacion) RETURNING id
         """).param("usuario", usuarioId).param("sobre", sobre).param("tipo", tipo).param("nombre", nombre)
         .param("importe", euros(importe)).param("fecha", fecha).param("gasto", gasto).param("periodo", periodo)
-        .param("creacion", fecha.atTime(10, 0)).query(Long.class).single();
+        .param("creacion", RelojPruebas.marcaMadrid(fecha.atTime(10, 0))).query(Long.class).single();
   }
 
   private Long guardarObligacionHistorica(Tipo tipo, Long configuracion, Long movimiento) {
     // Las columnas de V9 bastan para recrear su forma tras V10. V13 admite nombre e importe nulos en ingresos.
     LocalDate programada = tipo == Tipo.GASTO ? FEBRERO.withDayOfMonth(5) : FEBRERO;
-    var intento = programada.atTime(10, 0);
+    var intento = RelojPruebas.marcaMadrid(programada.atTime(10, 0));
     boolean ejecutada = movimiento != null;
     Long id = jdbc.sql("""
         INSERT INTO %s_recurrentes_ejecuciones (%s_recurrente_id, periodo, fecha_programada,
@@ -1026,7 +1025,7 @@ class RecuperacionHistoricaTests {
     var filas = jdbc.sql(consulta).param("usuario", usuarioId).query().listOfRows();
     filas.forEach(fila -> fila.replaceAll((columna, valor) -> switch (valor) {
       case Date fecha -> fecha.toLocalDate();
-      case Timestamp momento -> momento.toLocalDateTime();
+      case Timestamp momento -> momento.toInstant();
       case null, default -> valor;
     }));
     return filas;

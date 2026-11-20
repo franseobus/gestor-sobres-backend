@@ -3,7 +3,7 @@ package com.example.demo.gasto;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.demo.recurrente.OrigenVigencia;
 import com.example.demo.sobre.Sobre;
@@ -40,8 +40,11 @@ public class GastoRecurrente {
   @Column(name = "ultima_ejecucion", insertable = false, updatable = false)
   private LocalDate ultimaEjecucion;
 
-  @Column(name = "fecha_creacion", nullable = false, insertable = false, updatable = false)
-  private LocalDateTime fechaCreacion;
+  @Column(name = "fecha_creacion", nullable = false, updatable = false)
+  private Instant fechaCreacion;
+
+  @Column(name = "fecha_alta_negocio", nullable = false, updatable = false)
+  private LocalDate fechaAltaNegocio;
 
   @Column(name = "vencimientos_desde")
   private LocalDate vencimientosDesde;
@@ -108,12 +111,16 @@ public class GastoRecurrente {
     return ultimaEjecucion;
   }
 
-  public LocalDateTime getFechaCreacion() {
+  public Instant getFechaCreacion() {
     return fechaCreacion;
   }
 
+  public void setFechaCreacion(Instant fechaCreacion) {
+    this.fechaCreacion = fechaCreacion;
+  }
+
   public LocalDate inicioDeVencimientosAcreditado() {
-    return origenVigencia.inicioAcreditado(fechaCreacion, vencimientosDesde);
+    return origenVigencia.inicioAcreditado(fechaAltaNegocio, vencimientosDesde);
   }
 
   public void iniciarVigenciaDeCambios(LocalDate desde) {
@@ -121,5 +128,12 @@ public class GastoRecurrente {
       vencimientosDesde = desde;
     }
     origenVigencia = OrigenVigencia.CAMBIO;
+  }
+  public LocalDate getFechaAltaNegocio() {
+    return fechaAltaNegocio;
+  }
+
+  public void setFechaAltaNegocio(LocalDate fechaAltaNegocio) {
+    this.fechaAltaNegocio = fechaAltaNegocio;
   }
 }

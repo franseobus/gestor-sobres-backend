@@ -1,7 +1,7 @@
 
 package com.example.demo.ingreso;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -28,7 +28,7 @@ public class IngresoRecurrenteEjecucionIntento {
     private IngresoRecurrenteEjecucion ejecucion;
 
     @Column(name = "fecha_intento", nullable = false)
-    private LocalDateTime fechaIntento;
+    private Instant fechaIntento;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "resultado", nullable = false, length = 20)
@@ -49,11 +49,11 @@ public class IngresoRecurrenteEjecucionIntento {
         this.ejecucion = ejecucion;
     }
 
-    public LocalDateTime getFechaIntento() {
+    public Instant getFechaIntento() {
         return fechaIntento;
     }
 
-    public void setFechaIntento(LocalDateTime fechaIntento) {
+    public void setFechaIntento(Instant fechaIntento) {
         this.fechaIntento = fechaIntento;
     }
 

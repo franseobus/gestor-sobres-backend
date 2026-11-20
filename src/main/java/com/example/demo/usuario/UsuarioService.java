@@ -1,13 +1,13 @@
 
 package com.example.demo.usuario;
 
-import java.time.LocalDateTime;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 import com.example.demo.usuario.dto.UsuarioResponse;
 
@@ -16,10 +16,13 @@ public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TiempoNegocio tiempo;
 
     public UsuarioService(
             UsuarioRepository usuarioRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.usuarioRepository = usuarioRepository;
 
@@ -37,7 +40,7 @@ public class UsuarioService {
         usuario.setNombre(request.nombre());
         usuario.setEmail(request.email());
         usuario.setContrasena(passwordEncoder.encode(request.contrasena()));
-        usuario.setFechaCreacion(LocalDateTime.now());
+        usuario.setFechaCreacion(tiempo.instante());
 
 
         Usuario usuarioGuardado = usuarioRepository.save(usuario);
@@ -46,7 +49,7 @@ public class UsuarioService {
                 usuarioGuardado.getId(),
                 usuarioGuardado.getNombre(),
                 usuarioGuardado.getEmail(),
-                usuarioGuardado.getFechaCreacion());
+                TiempoNegocio.horaMadrid(usuarioGuardado.getFechaCreacion()));
 
     }
 
@@ -74,7 +77,7 @@ public class UsuarioService {
                 usuario.getId(),
                 usuario.getNombre(),
                 usuario.getEmail(),
-                usuario.getFechaCreacion());
+                TiempoNegocio.horaMadrid(usuario.getFechaCreacion()));
     }
 
 

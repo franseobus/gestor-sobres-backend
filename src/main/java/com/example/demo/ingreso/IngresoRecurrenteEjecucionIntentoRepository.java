@@ -11,7 +11,7 @@ public interface IngresoRecurrenteEjecucionIntentoRepository
         extends JpaRepository<IngresoRecurrenteEjecucionIntento, Long> {
 
     List<IngresoRecurrenteEjecucionIntento>
-            findAllByEjecucion_IdOrderByFechaIntentoAsc(
+            findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(
                     Long ejecucionId);
 
     @Query("""
@@ -19,7 +19,7 @@ public interface IngresoRecurrenteEjecucionIntentoRepository
             FROM IngresoRecurrenteEjecucionIntento i
             JOIN FETCH i.ejecucion e
             WHERE e.ingresoRecurrente.id = :ingresoId
-            ORDER BY i.fechaIntento ASC, e.periodo ASC
+            ORDER BY i.fechaIntento ASC, i.id ASC
             """)
     List<IngresoRecurrenteEjecucionIntento>
             findAllByIngresoRecurrenteIdOrderByFechaIntentoAsc(

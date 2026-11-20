@@ -4,10 +4,8 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.mockito.Answers.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -15,7 +13,6 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -39,6 +37,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.demo.CicloRecurrenteUsuario;
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.EjecucionRecurrentesOrquestador;
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrenteEjecucionIntento;
@@ -59,17 +58,18 @@ import com.example.demo.presupuesto.MovimientoPresupuestoService;
 import com.example.demo.presupuesto.MovimientoPresupuestoService.SaldosPresupuesto;
 import com.example.demo.support.EjecutorConcurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioRepository;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
 @SpringBootTest(properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout = '30s'")
 @IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
 class OrquestacionRecurrenteTests {
 
   private static final LocalDate DIA_UNO = LocalDate.of(2026, 2, 1);
   private static final LocalDate DIA_DOS = DIA_UNO.plusDays(1);
-  private static final ZoneId MADRID = ZoneId.of("Europe/Madrid");
   private static final int LIMITE_SEGUNDOS = 12;
   private static final String MENSUAL = "Asignación mensual 2026-02";
   private static final String FALLO_GENERACION = "Fallo técnico sintético al generar el ingreso";
@@ -88,6 +88,7 @@ class OrquestacionRecurrenteTests {
   @Autowired private MovimientoPresupuestoService presupuesto;
   @Autowired private PlatformTransactionManager gestorTransacciones;
   @Autowired private JdbcClient jdbc;
+  @Autowired private RelojPruebas reloj;
 
   @MockitoSpyBean private IngresoRecurrenteEjecucionService ingresos;
   @MockitoSpyBean private GastoRecurrenteEjecucionService gastos;
@@ -414,7 +415,7 @@ class OrquestacionRecurrenteTests {
 
         esperarEnTurno(segundo, hiloSegundo.get(LIMITE_SEGUNDOS, SECONDS));
         duranteSolapamiento = leerEstado(usuario.usuario());
-        verify(ingresos, never()).generarObligaciones(usuario.usuario(), DIA_DOS);
+        verify(ingresos, never()).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
 
         continuarPrimero.countDown();
         primero.get(LIMITE_SEGUNDOS, SECONDS);
@@ -424,8 +425,8 @@ class OrquestacionRecurrenteTests {
       }
     }
 
-    verify(ingresos).generarObligaciones(usuario.usuario(), DIA_DOS);
-    verify(gastos).procesarEjecucionesPendientes(usuario.usuario(), DIA_DOS);
+    verify(ingresos).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
+    verify(gastos).procesarPendientesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
     comprobarCicloCompleto(usuario, DIA_UNO);
     assertAll(
         () -> assertThat(duranteSolapamiento.movimientos()).containsExactly(ingresoMensual(DIA_UNO)),
@@ -444,7 +445,7 @@ class OrquestacionRecurrenteTests {
 
     try (var ejecutor = new EjecutorConcurrente()) {
       var primero = ejecutor.submit(() -> {
-        ejecutarEnFecha(DIA_UNO, () -> assertThat(cicloUsuario.procesar(usuario.usuario(), DIA_UNO)).isTrue());
+        ejecutarEnFecha(DIA_UNO, () -> assertThat(cicloUsuario.procesar(usuario.usuario())).isTrue());
         return null;
       });
       try {
@@ -462,18 +463,18 @@ class OrquestacionRecurrenteTests {
         assertThat(segundo.get(LIMITE_SEGUNDOS, SECONDS)).as("marca de interrupción restaurada").isTrue();
         comprobarSoloIngresoConfirmado(usuario);
         assertThat(leerEstado(usuarioSiguiente.usuario())).isEqualTo(siguienteSinProcesar);
-        verify(ingresos, never()).generarObligaciones(usuario.usuario(), DIA_DOS);
-        verify(ingresos, never()).generarObligaciones(usuarioSiguiente.usuario(), DIA_DOS);
+        verify(ingresos, never()).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
+        verify(ingresos, never()).generarObligacionesDelCiclo(usuarioSiguiente.usuario(), new CorteRecurrente(DIA_DOS));
 
         var hiloTercero = new CompletableFuture<Thread>();
         var tercero = ejecutor.submit(() -> {
           hiloTercero.complete(Thread.currentThread());
-          ejecutarEnFecha(DIA_DOS, () -> assertThat(cicloUsuario.procesar(usuario.usuario(), DIA_DOS)).isTrue());
+          ejecutarEnFecha(DIA_DOS, () -> assertThat(cicloUsuario.procesar(usuario.usuario())).isTrue());
           return null;
         });
         esperarEnTurno(tercero, hiloTercero.get(LIMITE_SEGUNDOS, SECONDS));
         comprobarSoloIngresoConfirmado(usuario);
-        verify(ingresos, never()).generarObligaciones(usuario.usuario(), DIA_DOS);
+        verify(ingresos, never()).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
 
         continuarPrimero.countDown();
         primero.get(LIMITE_SEGUNDOS, SECONDS);
@@ -483,8 +484,8 @@ class OrquestacionRecurrenteTests {
       }
     }
 
-    verify(ingresos).generarObligaciones(usuario.usuario(), DIA_DOS);
-    verify(gastos).procesarEjecucionesPendientes(usuario.usuario(), DIA_DOS);
+    verify(ingresos).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
+    verify(gastos).procesarPendientesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_DOS));
     comprobarCicloCompleto(usuario, DIA_UNO);
     assertThat(leerEstado(usuarioSiguiente.usuario())).isEqualTo(siguienteSinProcesar);
 
@@ -503,7 +504,7 @@ class OrquestacionRecurrenteTests {
       var interrumpido = ejecutor.submit(() -> {
         ejecutarEnFecha(DIA_UNO, () -> {
           Thread.currentThread().interrupt();
-          assertThat(cicloUsuario.procesar(usuario.usuario(), DIA_UNO)).isFalse();
+          assertThat(cicloUsuario.procesar(usuario.usuario())).isFalse();
           assertThat(Thread.currentThread().isInterrupted()).isTrue();
         });
         return null;
@@ -511,7 +512,7 @@ class OrquestacionRecurrenteTests {
       interrumpido.get(LIMITE_SEGUNDOS, SECONDS);
     }
 
-    verify(ingresos, never()).generarObligaciones(usuario.usuario(), DIA_UNO);
+    verify(ingresos, never()).generarObligacionesDelCiclo(usuario.usuario(), new CorteRecurrente(DIA_UNO));
     assertThat(leerEstado(usuario.usuario())).isEqualTo(sinProcesar);
 
     ejecutarCiclo(DIA_UNO, true);
@@ -529,7 +530,7 @@ class OrquestacionRecurrenteTests {
 
     try (var ejecutor = new EjecutorConcurrente()) {
       var cicloPrimero = ejecutor.submit(() -> {
-        ejecutarEnFecha(DIA_UNO, () -> cicloUsuario.procesar(primero.usuario(), DIA_UNO));
+        ejecutarEnFecha(DIA_UNO, () -> cicloUsuario.procesar(primero.usuario()));
         return null;
       });
       try {
@@ -537,7 +538,7 @@ class OrquestacionRecurrenteTests {
         comprobarSoloIngresoConfirmado(primero);
 
         var cicloSegundo = ejecutor.submit(() -> {
-          ejecutarEnFecha(DIA_UNO, () -> cicloUsuario.procesar(segundo.usuario(), DIA_UNO));
+          ejecutarEnFecha(DIA_UNO, () -> cicloUsuario.procesar(segundo.usuario()));
           return null;
         });
         cicloSegundo.get(LIMITE_SEGUNDOS, SECONDS);
@@ -626,7 +627,7 @@ class OrquestacionRecurrenteTests {
         esperarPermiso(continuar);
       }
       return resultado;
-    }).when(ingresos).procesarEjecucionesPendientes(usuarioId, DIA_UNO);
+    }).when(ingresos).procesarPendientesDelCiclo(usuarioId, new CorteRecurrente(DIA_UNO));
   }
 
   private void ejecutarCiclo(LocalDate fecha, boolean arranque) {
@@ -636,10 +637,7 @@ class OrquestacionRecurrenteTests {
   }
 
   private void ejecutarEnFecha(LocalDate fecha, Runnable operacion) {
-    // El orquestador y el servicio mensual consultan firmas diferentes de LocalDate.now.
-    try (var reloj = mockStatic(LocalDate.class, CALLS_REAL_METHODS)) {
-      reloj.when(() -> LocalDate.now(MADRID)).thenReturn(fecha);
-      reloj.when(LocalDate::now).thenReturn(fecha);
+    try (var alcance = reloj.fijar(RelojPruebas.marcaMadrid(fecha.atStartOfDay()).toInstant())) {
       operacion.run();
     }
   }
@@ -689,16 +687,16 @@ class OrquestacionRecurrenteTests {
 
   private Long crearIngreso(Long usuario, String nombre, String importe, LocalDateTime creacion) {
     return jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, :nombre, :importe, 1, true, :creacion) RETURNING id
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, :nombre, :importe, 1, true, CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:creacion AS date)) RETURNING id
         """).param("usuario", usuario).param("nombre", nombre).param("importe", monto(importe))
         .param("creacion", creacion).query(Long.class).single();
   }
 
   private void crearGasto(Long usuario, Long sobre, String nombre, String importe, int hora) {
     assertThat(jdbc.sql("""
-        INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, :sobre, :nombre, :importe, 1, true, :creacion)
+        INSERT INTO gastos_recurrentes (usuario_id, sobre_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, :sobre, :nombre, :importe, 1, true, CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:creacion AS date))
         """).param("usuario", usuario).param("sobre", sobre).param("nombre", nombre).param("importe", monto(importe))
         .param("creacion", DIA_UNO.atTime(hora, 0)).update()).isOne();
   }

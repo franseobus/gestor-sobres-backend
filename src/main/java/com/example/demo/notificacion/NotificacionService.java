@@ -1,7 +1,6 @@
 
 package com.example.demo.notificacion;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -18,14 +17,18 @@ import com.example.demo.ingreso.IngresoRecurrenteEjecucionIntento;
 import com.example.demo.ingreso.ResultadoIngresoRecurrenteIntento;
 import com.example.demo.notificacion.dto.NotificacionResponse;
 import com.example.demo.recurrente.MotivoFalloRecurrente;
+import com.example.demo.temporal.TiempoNegocio;
 
 @Service
 public class NotificacionService {
 
     private final NotificacionRepository notificacionRepository;
+    private final TiempoNegocio tiempo;
 
     public NotificacionService(
-            NotificacionRepository notificacionRepository) {
+            NotificacionRepository notificacionRepository,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
         this.notificacionRepository = notificacionRepository;
     }
 
@@ -49,6 +52,7 @@ public class NotificacionService {
         notificacion.setTitulo(titulo);
         notificacion.setMensaje(mensaje);
 
+        notificacion.setFechaCreacion(tiempo.instante());
         notificacionRepository.save(notificacion);
     }
 
@@ -72,6 +76,7 @@ public class NotificacionService {
         notificacion.setTitulo(titulo);
         notificacion.setMensaje(mensaje);
 
+        notificacion.setFechaCreacion(tiempo.instante());
         notificacionRepository.save(notificacion);
     }
 
@@ -80,6 +85,7 @@ public class NotificacionService {
         Notificacion notificacion = nuevaRevision();
         notificacion.setUsuario(ejecucion.getGastoRecurrente().getUsuario());
         notificacion.setEjecucionGasto(ejecucion);
+        notificacion.setFechaCreacion(tiempo.instante());
         notificacionRepository.save(notificacion);
     }
 
@@ -88,6 +94,7 @@ public class NotificacionService {
         Notificacion notificacion = nuevaRevision();
         notificacion.setUsuario(ejecucion.getIngresoRecurrente().getUsuario());
         notificacion.setEjecucionIngreso(ejecucion);
+        notificacion.setFechaCreacion(tiempo.instante());
         notificacionRepository.save(notificacion);
     }
 
@@ -104,7 +111,7 @@ public class NotificacionService {
             Long usuarioId) {
 
         return notificacionRepository
-                .findAllByUsuario_IdOrderByFechaCreacionDesc(usuarioId)
+                .findAllByUsuario_IdOrderByFechaCreacionDescIdDesc(usuarioId)
                 .stream()
                 .map(notificacion -> convertirAResponse(notificacion, usuarioId))
                 .toList();
@@ -129,7 +136,7 @@ public class NotificacionService {
 
         if (!notificacion.isLeida()) {
             notificacion.setLeida(true);
-            notificacion.setFechaLectura(LocalDateTime.now());
+            notificacion.setFechaLectura(tiempo.instante());
         }
     }
 
@@ -172,8 +179,8 @@ public class NotificacionService {
                 titulo,
                 mensaje,
                 notificacion.isLeida(),
-                notificacion.getFechaCreacion(),
-                notificacion.getFechaLectura()
+                TiempoNegocio.horaMadrid(notificacion.getFechaCreacion()),
+                TiempoNegocio.horaMadrid(notificacion.getFechaLectura())
         );
     }
 

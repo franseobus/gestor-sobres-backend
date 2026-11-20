@@ -13,7 +13,7 @@ public interface NotificacionRepository
     @EntityGraph(attributePaths = {
             "ejecucionGasto.gastoRecurrente", "ejecucionIngreso.ingresoRecurrente", "intentoGasto", "intentoIngreso"
     })
-    List<Notificacion> findAllByUsuario_IdOrderByFechaCreacionDesc(
+    List<Notificacion> findAllByUsuario_IdOrderByFechaCreacionDescIdDesc(
             Long usuarioId
     );
 

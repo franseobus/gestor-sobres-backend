@@ -1,7 +1,7 @@
 
 package com.example.demo.gasto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -28,7 +28,7 @@ public class GastoRecurrenteEjecucionIntento {
     private GastoRecurrenteEjecucion ejecucion;
 
     @Column(name = "fecha_intento", nullable = false)
-    private LocalDateTime fechaIntento;
+    private Instant fechaIntento;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "resultado", nullable = false, length = 20)
@@ -53,11 +53,11 @@ public class GastoRecurrenteEjecucionIntento {
         this.ejecucion = ejecucion;
     }
 
-    public LocalDateTime getFechaIntento() {
+    public Instant getFechaIntento() {
         return fechaIntento;
     }
 
-    public void setFechaIntento(LocalDateTime fechaIntento) {
+    public void setFechaIntento(Instant fechaIntento) {
         this.fechaIntento = fechaIntento;
     }
 

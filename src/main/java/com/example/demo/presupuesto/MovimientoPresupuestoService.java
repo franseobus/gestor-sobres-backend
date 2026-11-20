@@ -33,6 +33,7 @@ import com.example.demo.presupuesto.dto.TransferirPresupuestoRequest;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.ValidadorSobreActivo;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 import com.example.demo.usuario.UsuarioRepository;
@@ -45,13 +46,16 @@ public class MovimientoPresupuestoService {
   private final UsuarioRepository usuarioRepository;
   private final SobreRepository sobreRepository;
   private final BloqueoFinancieroUsuario bloqueoFinanciero;
+  private final TiempoNegocio tiempo;
 
   public MovimientoPresupuestoService(
       MovimientoPresupuestoRepository movimientoPresupuestoRepository,
       MovimientoRepository movimientoRepository,
       UsuarioRepository usuarioRepository,
       SobreRepository sobreRepository,
-      BloqueoFinancieroUsuario bloqueoFinanciero) {
+      BloqueoFinancieroUsuario bloqueoFinanciero,
+      TiempoNegocio tiempo) {
+      this.tiempo = tiempo;
 
     this.movimientoPresupuestoRepository = movimientoPresupuestoRepository;
     this.movimientoRepository = movimientoRepository;
@@ -67,6 +71,12 @@ public class MovimientoPresupuestoService {
   @Transactional
   public MovimientoPresupuestoResponse asignar(
       Long usuarioId, AsignarPresupuestoRequest request) {
+    return asignar(usuarioId, request, null);
+  }
+
+  @Transactional
+  public MovimientoPresupuestoResponse asignar(
+      Long usuarioId, AsignarPresupuestoRequest request, LocalDate fecha) {
 
     return asignar(
         usuarioId,
@@ -74,7 +84,7 @@ public class MovimientoPresupuestoService {
         request.importe(),
         request.concepto(),
         null,
-        null);
+        fecha);
   }
 
   @Transactional
@@ -85,13 +95,20 @@ public class MovimientoPresupuestoService {
   @Transactional
   public List<MovimientoPresupuestoResponse> retirar(
       Long usuarioId, RetirarPresupuestoRequest request) {
+    return retirar(usuarioId, request, null);
+  }
+
+  @Transactional
+  public List<MovimientoPresupuestoResponse> retirar(
+      Long usuarioId, RetirarPresupuestoRequest request, LocalDate fecha) {
 
     return retirar(
         usuarioId,
         request.sobreId(),
         request.importe(),
         request.concepto(),
-        null);
+        null,
+        fecha);
   }
 
   @Transactional
@@ -104,6 +121,7 @@ public class MovimientoPresupuestoService {
         request.sobreDestinoId(),
         request.importe(),
         request.concepto(),
+        null,
         null);
   }
 
@@ -117,7 +135,8 @@ public class MovimientoPresupuestoService {
       Long sobreId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fecha) {
 
     validarMovimientoEconomico(usuarioId, movimientoEconomico);
 
@@ -127,7 +146,7 @@ public class MovimientoPresupuestoService {
         importe,
         concepto,
         movimientoEconomico,
-        null);
+        fecha);
   }
 
   @Transactional
@@ -136,7 +155,8 @@ public class MovimientoPresupuestoService {
       Long sobreId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fecha) {
 
     validarMovimientoEconomico(usuarioId, movimientoEconomico);
 
@@ -145,7 +165,8 @@ public class MovimientoPresupuestoService {
         sobreId,
         importe,
         concepto,
-        movimientoEconomico);
+        movimientoEconomico,
+        fecha);
   }
 
   @Transactional
@@ -155,7 +176,8 @@ public class MovimientoPresupuestoService {
       Long sobreDestinoId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fecha) {
 
     validarMovimientoEconomico(usuarioId, movimientoEconomico);
 
@@ -165,7 +187,8 @@ public class MovimientoPresupuestoService {
         sobreDestinoId,
         importe,
         concepto,
-        movimientoEconomico);
+        movimientoEconomico,
+        fecha);
   }
 
   // =========================================================
@@ -178,9 +201,10 @@ public class MovimientoPresupuestoService {
       BigDecimal importe,
       String concepto,
       Movimiento movimientoEconomico,
-      LocalDate fecha) {
+      LocalDate fechaDelegada) {
 
     Usuario usuario = bloquearUsuario(usuarioId);
+    LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
     ValidadorSobreActivo.validar(sobre, usuarioId);
 
@@ -202,7 +226,7 @@ public class MovimientoPresupuestoService {
             concepto,
             TipoMovimientoPresupuesto.ASIGNACION,
             movimientoEconomico,
-            fecha != null ? fecha : LocalDate.now());
+            fecha);
 
     return convertirAResponse(movimientoPresupuestoRepository.save(movimiento));
   }
@@ -212,9 +236,11 @@ public class MovimientoPresupuestoService {
       Long sobreId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fechaDelegada) {
 
     Usuario usuario = bloquearUsuario(usuarioId);
+    LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
     ValidadorSobreActivo.validar(sobre, usuarioId);
 
@@ -237,7 +263,7 @@ public class MovimientoPresupuestoService {
             concepto,
             TipoMovimientoPresupuesto.RETIRADA,
             movimientoEconomico,
-            LocalDate.now());
+            fecha);
 
     MovimientoPresupuesto guardado = movimientoPresupuestoRepository.save(movimiento);
 
@@ -250,7 +276,8 @@ public class MovimientoPresupuestoService {
       Long sobreDestinoId,
       BigDecimal importe,
       String concepto,
-      Movimiento movimientoEconomico) {
+      Movimiento movimientoEconomico,
+      LocalDate fechaDelegada) {
 
     if (sobreOrigenId.equals(sobreDestinoId)) {
       throw new ResponseStatusException(
@@ -259,6 +286,7 @@ public class MovimientoPresupuestoService {
     }
 
     Usuario usuario = bloquearUsuario(usuarioId);
+    LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
 
     Sobre origen = obtenerSobre(sobreOrigenId, usuarioId);
     Sobre destino = obtenerSobre(sobreDestinoId, usuarioId);
@@ -280,7 +308,6 @@ public class MovimientoPresupuestoService {
 
     Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
 
-    LocalDate fecha = LocalDate.now();
     MovimientoPresupuesto salida =
         crearMovimiento(
             usuario,
@@ -339,7 +366,7 @@ public class MovimientoPresupuestoService {
 
   @Transactional(propagation = Propagation.MANDATORY)
   public Set<Long> compensarOperacionesPorMovimiento(
-      Long usuarioId, Movimiento movimientoEconomico) {
+      Long usuarioId, Movimiento movimientoEconomico, LocalDate fecha) {
 
     Usuario usuario = bloquearUsuario(usuarioId);
     List<MovimientoPresupuesto> partidas = consultarPartidasVinculadas(usuarioId, movimientoEconomico);
@@ -360,7 +387,6 @@ public class MovimientoPresupuestoService {
     }
 
     var compensaciones = new ArrayList<MovimientoPresupuesto>();
-    LocalDate fecha = LocalDate.now();
     while (!cargos.isEmpty() && !abonos.isEmpty()) {
       EfectoSobre cargo = cargos.removeFirst();
       EfectoSobre abono = abonos.removeFirst();

@@ -42,6 +42,7 @@ import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.ActualizarSobreRequest;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioRepository;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
@@ -69,7 +70,7 @@ class AsignacionMensualTests {
 
   @BeforeEach
   void prepararUsuarioSintetico() {
-    periodo = YearMonth.now();
+    periodo = YearMonth.now(RelojPruebas.MADRID);
     fechaMes = periodo.atDay(1);
     fechaAnterior = periodo.minusMonths(1).atEndOfMonth();
     usuarioId = usuarios.registrarUsuario(new RegistroUsuarioRequest("Prueba de asignación mensual",
@@ -129,7 +130,7 @@ class AsignacionMensualTests {
     Long gasto = gastos.crearGasto(usuarioId, new GastoRequest(
         "Gasto a recuperar", euros("20"), (short) 1, sobre)).id();
     assertThat(jdbc.sql("""
-        UPDATE gastos_recurrentes SET fecha_creacion = :creacion WHERE id = :gasto AND usuario_id = :usuario
+        UPDATE gastos_recurrentes SET fecha_creacion = CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', fecha_alta_negocio = CAST(:creacion AS date) WHERE id = :gasto AND usuario_id = :usuario
         """).param("creacion", fechaMes.atStartOfDay()).param("gasto", gasto)
         .param("usuario", usuarioId).update()).isOne();
     comprobarEstado("0", Map.of(sobre, "0"));
@@ -485,8 +486,8 @@ class AsignacionMensualTests {
 
   private void guardarPrevision(String nombre, String importe, LocalDate creacion) {
     assertThat(jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, :nombre, :importe, 1, true, :creacion)
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, :nombre, :importe, 1, true, CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:creacion AS date))
         """).param("usuario", usuarioId).param("nombre", nombre).param("importe", euros(importe))
         .param("creacion", creacion.atStartOfDay()).update()).isOne();
   }

@@ -3,6 +3,7 @@ package com.example.demo.movimiento;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Map;
@@ -39,6 +40,7 @@ import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -73,7 +75,7 @@ class EstadoEjecucionRecurrenteTests {
     usuarioId = usuarios.registrarUsuario(new RegistroUsuarioRequest("Prueba de estado recurrente",
         UUID.randomUUID() + "@example.test", "contrasena-sintetica")).id();
     ingresoId = ingresos.crearIngreso(usuarioId, new IngresoRequest("Ingreso", new BigDecimal("100"))).id();
-    periodo = YearMonth.now().plusMonths(1).atDay(1);
+    periodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
   }
 
   @Test
@@ -90,7 +92,7 @@ class EstadoEjecucionRecurrenteTests {
         },
         () -> intentoIngreso.intentarEjecutar(id, periodo),
         consultarFila,
-        () -> falloIngreso.registrarIntentoFallido(id),
+        () -> falloIngreso.registrarIntentoFallido(id, Instant.EPOCH),
         () -> intentoIngreso.intentarEjecutar(id, periodo.plusDays(1)));
 
     assertThat(consultarFila.get()).isEqualTo(ejecutada);
@@ -123,7 +125,7 @@ class EstadoEjecucionRecurrenteTests {
         },
         () -> intentoGasto.intentarEjecutar(id, periodo),
         consultarFila,
-        () -> falloGasto.registrarIntentoFallido(id, MotivoFalloRecurrente.GASTO_TECNICO),
+        () -> falloGasto.registrarIntentoFallido(id, MotivoFalloRecurrente.GASTO_TECNICO, Instant.EPOCH),
         () -> intentoGasto.intentarEjecutar(id, periodo.plusDays(1)));
 
     assertThat(consultarFila.get()).isEqualTo(ejecutada);

@@ -7,10 +7,13 @@ import java.time.YearMonth;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
@@ -20,12 +23,15 @@ public class AsignacionMensualService {
     private final MovimientoPresupuestoRepository movimientoPresupuestoRepository;
     private final MovimientoPresupuestoService movimientoPresupuestoService;
     private final BloqueoFinancieroUsuario bloqueoFinanciero;
+    private final TiempoNegocio tiempo;
 
     public AsignacionMensualService(
             SobreRepository sobreRepository,
             MovimientoPresupuestoRepository movimientoPresupuestoRepository,
             MovimientoPresupuestoService movimientoPresupuestoService,
-            BloqueoFinancieroUsuario bloqueoFinanciero) {
+            BloqueoFinancieroUsuario bloqueoFinanciero,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
         this.sobreRepository = sobreRepository;
         this.movimientoPresupuestoRepository = movimientoPresupuestoRepository;
         this.movimientoPresupuestoService = movimientoPresupuestoService;
@@ -36,11 +42,24 @@ public class AsignacionMensualService {
     public void procesarAsignacionesMensuales(Long usuarioId) {
 
         bloqueoFinanciero.bloquear(usuarioId);
-        procesarAsignacionesMensuales(usuarioId, LocalDate.now());
+        aplicarAsignaciones(usuarioId, tiempo.hoy());
     }
 
-    private void procesarAsignacionesMensuales(Long usuarioId, LocalDate fecha) {
+    @Transactional
+    public void procesarAsignacionesDelCiclo(Long usuarioId, CorteRecurrente corte) {
+        bloqueoFinanciero.bloquear(usuarioId);
+        corte.validar(tiempo.hoy());
+        aplicarAsignaciones(usuarioId, corte.fecha());
+    }
 
+    /** Recibe el día capturado en la transacción y bajo el bloqueo financiero del llamador. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void procesarAsignacionesConFecha(Long usuarioId, LocalDate fecha) {
+        bloqueoFinanciero.bloquear(usuarioId);
+        aplicarAsignaciones(usuarioId, fecha);
+    }
+
+    private void aplicarAsignaciones(Long usuarioId, LocalDate fecha) {
         YearMonth periodoActual = YearMonth.from(fecha);
         String periodo = periodoActual.toString();
         LocalDate desde = periodoActual.atDay(1);
@@ -93,12 +112,18 @@ public class AsignacionMensualService {
             Long usuarioId,
             Long sobreId,
             BigDecimal nuevoPresupuesto) {
+        actualizarPresupuestoMensual(usuarioId, sobreId, nuevoPresupuesto, null);
+    }
+
+    @Transactional
+    public void actualizarPresupuestoMensual(
+            Long usuarioId, Long sobreId, BigDecimal nuevoPresupuesto, LocalDate fechaDelegada) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
         Sobre sobre = sobreRepository.findByIdAndUsuario_Id(sobreId, usuarioId)
                 .orElseThrow(() -> new IllegalArgumentException("Sobre no encontrado"));
 
-        LocalDate fecha = LocalDate.now();
         prepararSeguimientoAutomatico(sobre, YearMonth.from(fecha).toString());
 
         // Guardamos el nuevo presupuesto mensual.
@@ -108,7 +133,7 @@ public class AsignacionMensualService {
 
         // Recalculamos las asignaciones pendientes de todos los sobres,
         // respetando su prioridad.
-        procesarAsignacionesMensuales(usuarioId, fecha);
+        aplicarAsignaciones(usuarioId, fecha);
     }
 
     private void prepararSeguimientoAutomatico(Sobre sobre, String periodo) {

@@ -2,7 +2,6 @@
 package com.example.demo.gasto;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -11,13 +10,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
 import com.example.demo.gasto.dto.GastoRequest;
 import com.example.demo.gasto.dto.GastoResponse;
-import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
 import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 
@@ -33,6 +33,7 @@ public class GastoService {
     private final GastoRecurrenteEjecucionIntentoRepository intentoRepository;
     private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
     private final GastoRecurrenteEjecucionService ejecuciones;
+    private final TiempoNegocio tiempo;
 
     public GastoService(
             GastoRepository gastoRepository,
@@ -41,7 +42,9 @@ public class GastoService {
             SobreRepository sobreRepository,
             GastoRecurrenteEjecucionIntentoRepository intentoRepository,
             ValidadorPresupuestoSobre validadorPresupuestoSobre,
-            GastoRecurrenteEjecucionService ejecuciones) {
+            GastoRecurrenteEjecucionService ejecuciones,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.gastoRepository = gastoRepository;
         this.bloqueoFinanciero = bloqueoFinanciero;
@@ -78,6 +81,7 @@ public class GastoService {
         Usuario usuario = bloqueoFinanciero.bloquear(usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        var referencia = tiempo.referencia();
 
         Sobre sobre = sobreRepository
                 .findByIdAndUsuario_Id(request.sobreId(), usuarioId)
@@ -91,6 +95,8 @@ public class GastoService {
                 request.importe());
 
         GastoRecurrente gasto = new GastoRecurrente();
+        gasto.setFechaCreacion(referencia.instante());
+        gasto.setFechaAltaNegocio(referencia.fecha());
         gasto.setUsuario(usuario);
         gasto.setSobre(sobre);
         gasto.setActivo(true);
@@ -112,6 +118,7 @@ public class GastoService {
             GastoRequest request) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         GastoRecurrente gasto = gastoRepository
                 .findByIdAndUsuario_IdAndActivoTrue(gastoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -128,7 +135,6 @@ public class GastoService {
                 gastoId,
                 request.importe());
 
-        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
         ejecuciones.materializarVencidas(gasto, hoy);
         gasto.iniciarVigenciaDeCambios(hoy.plusDays(1));
 
@@ -157,12 +163,13 @@ public class GastoService {
     public GastoResponse desactivarGasto(Long usuarioId, Long gastoId) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         GastoRecurrente gasto = gastoRepository
                 .findByIdAndUsuario_IdAndActivoTrue(gastoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Gasto no encontrado"));
 
-        ejecuciones.materializarVencidas(gasto, LocalDate.now(ZoneId.of("Europe/Madrid")));
+        ejecuciones.materializarVencidas(gasto, hoy);
         gasto.setActivo(false);
 
         GastoRecurrente desactivado = gastoRepository.save(gasto);
@@ -197,7 +204,7 @@ public class GastoService {
                             ejecucion.getFechaProgramada(),
                             ejecucion.getNombre(),
                             ejecucion.getImporte(),
-                            intento.getFechaIntento(),
+                            TiempoNegocio.horaMadrid(intento.getFechaIntento()),
                             intento.getResultado(),
                             intento.getResultado() == ResultadoGastoRecurrenteIntento.FALLIDO
                                     ? MotivoFalloRecurrente.proyectarGastoFallido(intento.getError()).mensaje()
@@ -239,6 +246,6 @@ public class GastoService {
                 gasto.getSobre().getNombre(),
                 gasto.isActivo(),
                 ultimaEjecucion,
-                gasto.getFechaCreacion());
+                TiempoNegocio.horaMadrid(gasto.getFechaCreacion()));
     }
 }

@@ -49,6 +49,7 @@ import com.example.demo.seguridad.JwtService;
 import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 import tools.jackson.databind.ObjectMapper;
@@ -81,7 +82,7 @@ class CompensacionesEdicionTests {
     usuario = usuarios.registrarUsuario(new RegistroUsuarioRequest("Pruebas de compensación",
         email, "contrasena-sintetica")).id();
     token = jwt.generarToken(usuario, email);
-    fecha = YearMonth.now().atDay(1);
+    fecha = YearMonth.now(RelojPruebas.MADRID).atDay(1);
   }
 
   @Test
@@ -754,8 +755,8 @@ class CompensacionesEdicionTests {
   private void darDeAltaPrevisionFutura() {
     // Permite presupuestos mensuales sin generar un abono para la preparación del caso.
     assertThat(jdbc.sql("""
-        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion)
-        VALUES (:usuario, 'Previsión futura de prueba', 1000, 1, true, :inicio)
+        INSERT INTO ingresos_recurrentes (usuario_id, nombre, importe, dia_mes, activo, fecha_creacion, fecha_alta_negocio)
+        VALUES (:usuario, 'Previsión futura de prueba', 1000, 1, true, CAST(:inicio AS timestamp) AT TIME ZONE 'Europe/Madrid', CAST(:inicio AS date))
         """).param("usuario", usuario).param("inicio", fecha.plusMonths(1).atStartOfDay()).update()).isOne();
   }
 

@@ -1,8 +1,5 @@
 package com.example.demo;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -12,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.UsuarioRepository;
 
 @Component
@@ -20,8 +18,6 @@ public class EjecucionRecurrentesOrquestador {
 
     private static final Logger logger =
             LoggerFactory.getLogger(EjecucionRecurrentesOrquestador.class);
-
-    private static final ZoneId ZONA_HORARIA = ZoneId.of("Europe/Madrid");
 
     private final CicloRecurrenteUsuario cicloUsuario;
     private final UsuarioRepository usuarioRepository;
@@ -35,20 +31,19 @@ public class EjecucionRecurrentesOrquestador {
 
     @EventListener(ApplicationReadyEvent.class)
     public void recuperarObligacionesAlArrancar() {
-        procesarUsuarios(LocalDate.now(ZONA_HORARIA));
+        procesarUsuarios();
     }
 
-    @Scheduled(cron = "0 0 0 * * *", zone = "Europe/Madrid")
+    @Scheduled(cron = "0 0 0 * * *", zone = TiempoNegocio.ZONA)
     public void procesarObligacionesDiarias() {
-        procesarUsuarios(LocalDate.now(ZONA_HORARIA));
+        procesarUsuarios();
     }
 
-    private void procesarUsuarios(LocalDate fecha) {
-        logger.info("Procesando obligaciones recurrentes para la fecha {}", fecha);
+    private void procesarUsuarios() {
 
         for (Long usuarioId : usuarioRepository.buscarIdsOrdenados()) {
             try {
-                if (!cicloUsuario.procesar(usuarioId, fecha)) {
+                if (!cicloUsuario.procesar(usuarioId)) {
                     return;
                 }
             } catch (RuntimeException ex) {

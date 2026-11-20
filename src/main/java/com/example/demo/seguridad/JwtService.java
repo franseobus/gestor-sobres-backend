@@ -1,5 +1,6 @@
 package com.example.demo.seguridad;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -23,11 +24,14 @@ public class JwtService {
   public static final String CLAIM_USUARIO_ID = "usuarioId";
 
   private final JwtEncoder jwtEncoder;
+  private final Clock reloj;
   private final long expirationSeconds;
 
   public JwtService(
       @Value("${app.jwt.secret}") String secret,
-      @Value("${app.jwt.expiration-seconds:900}") long expirationSeconds) {
+      @Value("${app.jwt.expiration-seconds:900}") long expirationSeconds,
+      Clock reloj) {
+    this.reloj = reloj;
 
     byte[] keyBytes = java.util.Base64.getDecoder().decode(secret);
 
@@ -40,7 +44,7 @@ public class JwtService {
 
   public String generarToken(Long usuarioId, String email) {
 
-    Instant ahora = Instant.now();
+    Instant ahora = reloj.instant();
 
     JwtClaimsSet claims =
         JwtClaimsSet.builder()

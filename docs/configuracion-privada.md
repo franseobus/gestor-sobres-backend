@@ -58,7 +58,7 @@ En Windows, compila con `mvnw.cmd -DskipTests clean package` y ejecuta el verifi
 py -3 scripts/verificar-artefacto-a9.py target/expense-manager-0.0.1-SNAPSHOT.jar
 ```
 
-El verificador comprueba los nombres de las entradas del JAR exterior, rechaza rutas ambiguas y entradas duplicadas, y comprueba la integridad ZIP, la estructura ejecutable de Spring Boot y la legibilidad de V1–V15. En `application.properties` exige una única definición válida por propiedad vigilada, con las referencias externas y el respaldo local previstos.
+El verificador comprueba los nombres de las entradas del JAR exterior, rechaza rutas ambiguas y entradas duplicadas, y comprueba la integridad ZIP, la estructura ejecutable de Spring Boot y la legibilidad de V1–V16. En `application.properties` exige una única definición válida por propiedad vigilada, con las referencias externas y el respaldo local previstos.
 
 La comprobación se limita a las convenciones de nombres y a las propiedades indicadas. No busca secretos arbitrarios en archivos con nombres públicos ni analiza el contenido de las dependencias empaquetadas. Los controles ZIP y de estructura tampoco acreditan el origen del artefacto ni la corrección del SQL.
 

@@ -1,7 +1,7 @@
 package com.example.demo.sobre;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.demo.usuario.Usuario;
 
@@ -43,7 +43,7 @@ public class Sobre {
     private boolean activo = true;
 
     @Column(name = "fecha_creacion", nullable = false)
-    private LocalDateTime fechaCreacion;
+    private Instant fechaCreacion;
 
     @Column(name = "presupuesto_mensual", nullable = false, precision = 12, scale = 2)
     private BigDecimal presupuestoMensual = BigDecimal.ZERO;
@@ -112,11 +112,11 @@ public class Sobre {
         this.activo = activo;
     }
 
-    public LocalDateTime getFechaCreacion() {
+    public Instant getFechaCreacion() {
         return fechaCreacion;
     }
 
-    public void setFechaCreacion(LocalDateTime fechaCreacion) {
+    public void setFechaCreacion(Instant fechaCreacion) {
         this.fechaCreacion = fechaCreacion;
     }
 

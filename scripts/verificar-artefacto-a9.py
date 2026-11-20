@@ -191,7 +191,7 @@ def verify_properties(text):
 
 
 def verify_migrations(jar, resources):
-    required = {str(n) for n in range(1, 16)}
+    required = {str(n) for n in range(1, 17)}
     migrations = {}
     for name in resources:
         match = re.fullmatch(r"db/migration/V([0-9]+)__[^/]+\.sql", name)
@@ -243,7 +243,7 @@ def main():
         raise SystemExit(str(error)) from None
     except (OSError, BadZipFile, UnicodeError, EOFError, RuntimeError, zlib.error):
         raise SystemExit("No se pudo leer el JAR de producción o comprobar su integridad ZIP.") from None
-    print("JAR correcto: configuración externa, V1–V15 y ausencia de archivos privados y de pruebas.")
+    print("JAR correcto: configuración externa, V1–V16 y ausencia de archivos privados y de pruebas.")
 
 
 if __name__ == "__main__":

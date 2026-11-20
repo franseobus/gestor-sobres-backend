@@ -1,7 +1,6 @@
 package com.example.demo.gasto;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -13,7 +12,9 @@ import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
 import com.example.demo.recurrente.BloqueoEjecucionRecurrente;
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.EvidenciaRecurrencia;
+import com.example.demo.temporal.TiempoNegocio;
 
 import jakarta.persistence.EntityManager;
 
@@ -27,6 +28,7 @@ public class GastoRecurrenteEjecucionIntentoService {
     private final NotificacionService notificacionService;
     private final BloqueoEjecucionRecurrente bloqueoEjecucion;
     private final EntityManager entityManager;
+    private final TiempoNegocio tiempo;
 
     public GastoRecurrenteEjecucionIntentoService(
             GastoRecurrenteEjecucionRepository ejecucionRepository,
@@ -35,7 +37,9 @@ public class GastoRecurrenteEjecucionIntentoService {
             GastoRecurrenteEjecucionIntentoRepository intentoRepository,
             NotificacionService notificacionService,
             BloqueoEjecucionRecurrente bloqueoEjecucion,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.ejecucionRepository = ejecucionRepository;
         this.movimientoRepository = movimientoRepository;
@@ -50,12 +54,24 @@ public class GastoRecurrenteEjecucionIntentoService {
     public boolean intentarEjecutar(
             Long ejecucionId,
             LocalDate fechaEjecucion) {
+        return intentarEjecutar(ejecucionId, fechaEjecucion, null);
+    }
 
+    @Transactional
+    public boolean intentarEjecutarDelCiclo(Long ejecucionId, CorteRecurrente corte) {
+        return intentarEjecutar(ejecucionId, corte.fecha(), corte);
+    }
+
+    private boolean intentarEjecutar(Long ejecucionId, LocalDate fechaEjecucion, CorteRecurrente corte) {
         var bloqueada = bloqueoEjecucion.bloquearGasto(ejecucionId);
         if (bloqueada.isEmpty()) {
             return false;
         }
         GastoRecurrenteEjecucion ejecucion = bloqueada.get();
+        LocalDate hoy = tiempo.hoy();
+        if (corte != null) {
+            corte.validar(hoy);
+        }
 
         if (ejecucion.getEstado()
                 != EstadoGastoRecurrenteEjecucion.PENDIENTE) {
@@ -76,8 +92,6 @@ public class GastoRecurrenteEjecucionIntentoService {
         boolean gastoRecuperado =
                 intentosPrevios != null && intentosPrevios > 0;
 
-        LocalDateTime ahora = LocalDateTime.now();
-
         GastoRecurrente gasto = ejecucion.getGastoRecurrente();
         var previo = movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
                 gasto.getId(), ejecucion.getPeriodo());
@@ -91,7 +105,7 @@ public class GastoRecurrenteEjecucionIntentoService {
                 return false;
             }
         } else {
-            if (!movimientoService.registrarEjecucionGastoRecurrente(ejecucion)) {
+            if (!movimientoService.registrarEjecucionGastoRecurrente(ejecucion, hoy)) {
                 return false;
             }
             movimiento = movimientoRepository.findByGastoRecurrente_IdAndPeriodoRecurrente(
@@ -99,6 +113,7 @@ public class GastoRecurrenteEjecucionIntentoService {
                             "No se encontró el movimiento de la ejecución recurrente."));
         }
 
+        var ahora = tiempo.instante();
         ejecucion.setMovimiento(movimiento);
         ejecucion.setEstado(
                 EstadoGastoRecurrenteEjecucion.EJECUTADO
@@ -129,7 +144,7 @@ public class GastoRecurrenteEjecucionIntentoService {
         if (gastoRecuperado) {
 
             List<GastoRecurrenteEjecucionIntento> intentosAnteriores =
-                    intentoRepository.findAllByEjecucion_IdOrderByFechaIntentoAsc(
+                    intentoRepository.findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(
                             ejecucionId
                     );
 

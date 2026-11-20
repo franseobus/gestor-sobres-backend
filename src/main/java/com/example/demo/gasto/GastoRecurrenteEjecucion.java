@@ -3,7 +3,7 @@ package com.example.demo.gasto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.demo.movimiento.Movimiento;
 import com.example.demo.sobre.Sobre;
@@ -74,16 +74,16 @@ public class GastoRecurrenteEjecucion {
     private Integer numeroIntentos = 0;
 
     @Column(name = "fecha_ultimo_intento")
-    private LocalDateTime fechaUltimoIntento;
+    private Instant fechaUltimoIntento;
 
     @Column(name = "fecha_ejecucion")
-    private LocalDateTime fechaEjecucion;
+    private Instant fechaEjecucion;
 
     @Column(name = "ultimo_error", length = 500)
     private String ultimoError;
 
     @Column(name = "fecha_cancelacion")
-    private LocalDateTime fechaCancelacion;
+    private Instant fechaCancelacion;
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "movimiento_id", unique = true)
@@ -161,19 +161,19 @@ public class GastoRecurrenteEjecucion {
         this.numeroIntentos = numeroIntentos;
     }
 
-    public LocalDateTime getFechaUltimoIntento() {
+    public Instant getFechaUltimoIntento() {
         return fechaUltimoIntento;
     }
 
-    public void setFechaUltimoIntento(LocalDateTime fechaUltimoIntento) {
+    public void setFechaUltimoIntento(Instant fechaUltimoIntento) {
         this.fechaUltimoIntento = fechaUltimoIntento;
     }
 
-    public LocalDateTime getFechaEjecucion() {
+    public Instant getFechaEjecucion() {
         return fechaEjecucion;
     }
 
-    public void setFechaEjecucion(LocalDateTime fechaEjecucion) {
+    public void setFechaEjecucion(Instant fechaEjecucion) {
         this.fechaEjecucion = fechaEjecucion;
     }
 
@@ -185,11 +185,11 @@ public class GastoRecurrenteEjecucion {
         this.ultimoError = ultimoError;
     }
 
-    public LocalDateTime getFechaCancelacion() {
+    public Instant getFechaCancelacion() {
         return fechaCancelacion;
     }
 
-    public void setFechaCancelacion(LocalDateTime fechaCancelacion) {
+    public void setFechaCancelacion(Instant fechaCancelacion) {
         this.fechaCancelacion = fechaCancelacion;
     }
 

@@ -3,7 +3,6 @@ package com.example.demo.ingreso;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -29,6 +28,7 @@ import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.temporal.TiempoNegocio;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 import com.example.demo.usuario.Usuario;
 
@@ -44,6 +44,7 @@ public class IngresoService {
     private final AsignacionMensualService asignacionMensualService;
     private final ValidadorPresupuestoSobre validadorPresupuestoSobre;
     private final TransactionTemplate transaccion;
+    private final TiempoNegocio tiempo;
 
     public IngresoService(
             IngresoRepository ingresoRepository,
@@ -52,7 +53,9 @@ public class IngresoService {
             SobreRepository sobreRepository,
             AsignacionMensualService asignacionMensualService,
             ValidadorPresupuestoSobre validadorPresupuestoSobre,
-            PlatformTransactionManager gestorTransacciones) {
+            PlatformTransactionManager gestorTransacciones,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.ingresoRepository = ingresoRepository;
         this.bloqueoFinanciero = bloqueoFinanciero;
@@ -92,14 +95,17 @@ public class IngresoService {
                     .orElseThrow(() -> new ResponseStatusException(
                             HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
+            var referencia = tiempo.referencia();
             IngresoRecurrente ingreso = new IngresoRecurrente();
+            ingreso.setFechaCreacion(referencia.instante());
+            ingreso.setFechaAltaNegocio(referencia.fecha());
             ingreso.setUsuario(usuario);
             ingreso.setNombre(request.nombre());
             ingreso.setImporte(request.importe());
             ingreso.setDiaMes((short) 1);
             ingreso.setActivo(true);
             Long ingresoId = ingresoRepository.save(ingreso).getId();
-            LocalDate fechaEjecucion = LocalDate.now(ZoneId.of("Europe/Madrid"));
+            LocalDate fechaEjecucion = referencia.fecha();
             Long ejecucionId = ejecucionService.generarObligacionInicial(ingresoId, fechaEjecucion);
             return new AltaIngreso(ingresoId, ejecucionId, fechaEjecucion);
         });
@@ -127,6 +133,7 @@ public class IngresoService {
             ActualizarIngresoRequest request) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         IngresoRecurrente ingreso = ingresoRepository
                 .findByIdAndUsuario_Id(ingresoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -149,7 +156,6 @@ public class IngresoService {
                 ingresosProyectados,
                 request.reduccionesPresupuesto());
 
-        LocalDate hoy = LocalDate.now(ZoneId.of("Europe/Madrid"));
         ejecucionService.materializarVencidas(ingreso, hoy);
         ingreso.iniciarVigenciaDeCambios(hoy.plusDays(1));
         ingreso.setNombre(request.nombre());
@@ -160,7 +166,7 @@ public class IngresoService {
         // Si hemos reducido presupuestos, recalculamos las
         // asignaciones pendientes respetando las prioridades.
         if (hayReducciones) {
-            asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+            asignacionMensualService.procesarAsignacionesConFecha(usuarioId, hoy);
         }
 
         return convertirAResponse(actualizado);
@@ -187,6 +193,7 @@ public class IngresoService {
             DesactivarIngresoRequest request) {
 
         bloqueoFinanciero.bloquear(usuarioId);
+        LocalDate hoy = tiempo.hoy();
         IngresoRecurrente ingreso = ingresoRepository
                 .findByIdAndUsuario_Id(ingresoId, usuarioId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -207,13 +214,13 @@ public class IngresoService {
                 ingresosProyectados,
                 request.reduccionesPresupuesto());
 
-        ejecucionService.materializarVencidas(ingreso, LocalDate.now(ZoneId.of("Europe/Madrid")));
+        ejecucionService.materializarVencidas(ingreso, hoy);
         ingreso.setActivo(false);
 
         IngresoRecurrente desactivado = ingresoRepository.save(ingreso);
 
         if (hayReducciones) {
-            asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
+            asignacionMensualService.procesarAsignacionesConFecha(usuarioId, hoy);
         }
 
         return convertirAResponse(desactivado);
@@ -327,7 +334,7 @@ public class IngresoService {
                 ingreso.getImporte(),
                 ingreso.getDiaMes(),
                 ingreso.isActivo(),
-                ingreso.getFechaCreacion());
+                TiempoNegocio.horaMadrid(ingreso.getFechaCreacion()));
     }
 }
 

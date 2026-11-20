@@ -3,7 +3,7 @@ package com.example.demo.ingreso;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.demo.movimiento.Movimiento;
 
@@ -69,10 +69,10 @@ public class IngresoRecurrenteEjecucion {
     private Integer numeroIntentos = 0;
 
     @Column(name = "fecha_ultimo_intento")
-    private LocalDateTime fechaUltimoIntento;
+    private Instant fechaUltimoIntento;
 
     @Column(name = "fecha_ejecucion")
-    private LocalDateTime fechaEjecucion;
+    private Instant fechaEjecucion;
 
     @Column(name = "ultimo_error", length = 500)
     private String ultimoError;
@@ -141,19 +141,19 @@ public class IngresoRecurrenteEjecucion {
         this.numeroIntentos = numeroIntentos;
     }
 
-    public LocalDateTime getFechaUltimoIntento() {
+    public Instant getFechaUltimoIntento() {
         return fechaUltimoIntento;
     }
 
-    public void setFechaUltimoIntento(LocalDateTime fechaUltimoIntento) {
+    public void setFechaUltimoIntento(Instant fechaUltimoIntento) {
         this.fechaUltimoIntento = fechaUltimoIntento;
     }
 
-    public LocalDateTime getFechaEjecucion() {
+    public Instant getFechaEjecucion() {
         return fechaEjecucion;
     }
 
-    public void setFechaEjecucion(LocalDateTime fechaEjecucion) {
+    public void setFechaEjecucion(Instant fechaEjecucion) {
         this.fechaEjecucion = fechaEjecucion;
     }
 

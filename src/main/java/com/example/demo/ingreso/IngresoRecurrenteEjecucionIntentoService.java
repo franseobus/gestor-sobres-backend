@@ -3,7 +3,6 @@
 package com.example.demo.ingreso;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +13,9 @@ import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
 import com.example.demo.recurrente.BloqueoEjecucionRecurrente;
+import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.EvidenciaRecurrencia;
+import com.example.demo.temporal.TiempoNegocio;
 
 import jakarta.persistence.EntityManager;
 
@@ -28,6 +29,7 @@ public class IngresoRecurrenteEjecucionIntentoService {
     private final NotificacionService notificacionService;
     private final BloqueoEjecucionRecurrente bloqueoEjecucion;
     private final EntityManager entityManager;
+    private final TiempoNegocio tiempo;
 
     public IngresoRecurrenteEjecucionIntentoService(
             IngresoRecurrenteEjecucionRepository ejecucionRepository,
@@ -36,7 +38,9 @@ public class IngresoRecurrenteEjecucionIntentoService {
             IngresoRecurrenteEjecucionIntentoRepository intentoRepository,
             NotificacionService notificacionService,
             BloqueoEjecucionRecurrente bloqueoEjecucion,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            TiempoNegocio tiempo) {
+        this.tiempo = tiempo;
 
         this.ejecucionRepository = ejecucionRepository;
         this.movimientoRepository = movimientoRepository;
@@ -51,12 +55,23 @@ public class IngresoRecurrenteEjecucionIntentoService {
     public boolean intentarEjecutar(
             Long ejecucionId,
             LocalDate fechaEjecucion) {
+        return intentarEjecutar(ejecucionId, fechaEjecucion, null);
+    }
 
+    @Transactional
+    public boolean intentarEjecutarDelCiclo(Long ejecucionId, CorteRecurrente corte) {
+        return intentarEjecutar(ejecucionId, corte.fecha(), corte);
+    }
+
+    private boolean intentarEjecutar(Long ejecucionId, LocalDate fechaEjecucion, CorteRecurrente corte) {
         var bloqueada = bloqueoEjecucion.bloquearIngreso(ejecucionId);
         if (bloqueada.isEmpty()) {
             return false;
         }
         IngresoRecurrenteEjecucion ejecucion = bloqueada.get();
+        if (corte != null) {
+            corte.validar(tiempo.hoy());
+        }
 
         if (ejecucion.getEstado()
                 != EstadoIngresoRecurrenteEjecucion.PENDIENTE) {
@@ -76,8 +91,6 @@ public class IngresoRecurrenteEjecucionIntentoService {
 
         boolean ingresoRecuperado =
                 intentosPrevios != null && intentosPrevios > 0;
-
-        LocalDateTime ahora = LocalDateTime.now();
 
         IngresoRecurrente ingreso = ejecucion.getIngresoRecurrente();
         entityManager.refresh(ingreso);
@@ -102,6 +115,7 @@ public class IngresoRecurrenteEjecucionIntentoService {
                             "No se encontró el movimiento de la ejecución recurrente."));
         }
 
+        var ahora = tiempo.instante();
         ejecucion.setMovimiento(movimiento);
         ejecucion.setEstado(
                 EstadoIngresoRecurrenteEjecucion.EJECUTADO

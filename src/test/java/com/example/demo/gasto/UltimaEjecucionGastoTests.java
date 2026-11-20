@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.mockStatic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,7 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -29,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
@@ -51,6 +51,7 @@ import com.example.demo.movimiento.TipoMovimiento;
 import com.example.demo.movimiento.dto.MovimientoRequest;
 import com.example.demo.seguridad.JwtService;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -60,6 +61,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class UltimaEjecucionGastoTests {
 
@@ -79,6 +81,7 @@ class UltimaEjecucionGastoTests {
   @Autowired private GastoRecurrenteEjecucionIntentoService intentos;
   @Autowired private MovimientoService movimientos;
   @Autowired private JdbcClient jdbc;
+  @Autowired private RelojPruebas reloj;
   @Autowired private MockMvc mvc;
   @Autowired private JwtService jwt;
   @Autowired private ObjectMapper json;
@@ -107,7 +110,7 @@ class UltimaEjecucionGastoTests {
         .isOne();
 
     comprobarEjecucion(gasto, obligacion, NOVIEMBRE, registro, 1);
-    fijarRegistroDelCargo(obligacion, registro);
+    comprobarRegistroDelCargo(obligacion, registro);
     assertThat(detalle(usuario, gasto.id()).ultimaEjecucion()).isEqualTo(registro);
   }
 
@@ -127,7 +130,7 @@ class UltimaEjecucionGastoTests {
         .isOne();
 
     comprobarEjecucion(gasto, obligacion, NOVIEMBRE, RECUPERACION, 2);
-    fijarRegistroDelCargo(obligacion, RECUPERACION);
+    comprobarRegistroDelCargo(obligacion, RECUPERACION);
     assertThat(historial(obligacion)).containsExactly(
         new Intento("FALLIDO", instante(NOVIEMBRE)), new Intento("EJECUTADO", instante(RECUPERACION)));
     assertThat(detalle(usuario, gasto.id()).ultimaEjecucion()).isEqualTo(RECUPERACION);
@@ -197,13 +200,13 @@ class UltimaEjecucionGastoTests {
     Long historica = idObligacion(gasto, OCTUBRE);
     assertThat(enFecha(ANTERIOR, () -> intentos.intentarEjecutar(actual, ANTERIOR))).isTrue();
     comprobarEjecucion(gasto, actual, NOVIEMBRE, ANTERIOR, 1);
-    fijarRegistroDelCargo(actual, ANTERIOR);
+    comprobarRegistroDelCargo(actual, ANTERIOR);
     fijarFechaEnColumna(gasto.id(), ANTERIOR);
 
     assertThat(enFecha(RECUPERACION, () -> intentos.intentarEjecutar(historica, RECUPERACION))).isTrue();
 
     comprobarEjecucion(gasto, historica, OCTUBRE, RECUPERACION, 1);
-    fijarRegistroDelCargo(historica, RECUPERACION);
+    comprobarRegistroDelCargo(historica, RECUPERACION);
     assertThat(cargos(gasto)).hasSize(2);
     assertThat(detalle(usuario, gasto.id()).ultimaEjecucion()).isEqualTo(RECUPERACION);
   }
@@ -248,7 +251,7 @@ class UltimaEjecucionGastoTests {
     ejecutarConFondos(segundo, NOVIEMBRE, fechaSegundo);
     ejecutarConFondos(ajeno, NOVIEMBRE, fechaAjeno);
 
-    mvc.perform(get(API + "/{id}", ajeno.id()).header(HttpHeaders.AUTHORIZATION, usuario.autorizacion()))
+    mvc.perform(get(API + "/{id}", ajeno.id()).header(HttpHeaders.AUTHORIZATION, autorizacion(usuario)))
         .andExpect(status().isNotFound());
     var visibles = listar(usuario, API);
     assertThat(visibles).extracting(GastoResponse::id).containsExactlyInAnyOrder(primero.id(), segundo.id());
@@ -326,7 +329,7 @@ class UltimaEjecucionGastoTests {
   }
 
   @Test
-  void elCargoOrdinarioTomaElTimestampDePostgresqlEnSuTransaccion() {
+  void elCargoOrdinarioRegistraElInstanteDelRelojDeAplicacion() {
     var gasto = crearGasto(usuario, NOVIEMBRE);
     aportar(gasto, "40", NOVIEMBRE);
     Long obligacion = generar(gasto, NOVIEMBRE);
@@ -334,8 +337,8 @@ class UltimaEjecucionGastoTests {
     enFecha(RECUPERACION, () -> new TransactionTemplate(transacciones).execute(tx -> {
       assertThat(intentos.intentarEjecutar(obligacion, RECUPERACION)).isTrue();
       entityManager.flush();
-      LocalDateTime inicio = jdbc.sql("SELECT LOCALTIMESTAMP").query(LocalDateTime.class).single();
-      assertThat(registroDelCargo(obligacion)).isEqualTo(inicio);
+      OffsetDateTime inicio = jdbc.sql("SELECT transaction_timestamp()").query(OffsetDateTime.class).single();
+      assertThat(registroDelCargo(obligacion)).isEqualTo(instante(RECUPERACION)).isNotEqualTo(inicio);
       return null;
     }));
   }
@@ -425,7 +428,7 @@ class UltimaEjecucionGastoTests {
 
   @Test
   void altaDetalleListadosEdicionYBajaCompartenLaReglaSinAlterarElHistorial() throws Exception {
-    var alta = mvc.perform(post(API).header(HttpHeaders.AUTHORIZATION, usuario.autorizacion())
+    var alta = mvc.perform(post(API).header(HttpHeaders.AUTHORIZATION, autorizacion(usuario))
             .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(
                 new GastoRequest(NOMBRE, IMPORTE, (short) 10, crearSobre(usuario)))))
         .andExpect(status().isCreated()).andReturn().getResponse();
@@ -442,7 +445,7 @@ class UltimaEjecucionGastoTests {
     GastoResponse editado = enFecha(RECUPERACION, () -> {
       try {
         var respuesta = mvc.perform(put(API + "/{id}", gasto.id())
-                .header(HttpHeaders.AUTHORIZATION, usuario.autorizacion())
+                .header(HttpHeaders.AUTHORIZATION, autorizacion(usuario))
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(cambio)))
             .andExpect(status().isOk()).andReturn().getResponse();
         return json.readValue(respuesta.getContentAsByteArray(), GastoResponse.class);
@@ -459,7 +462,7 @@ class UltimaEjecucionGastoTests {
     var baja = enFecha(RECUPERACION, () -> {
       try {
         var respuesta = mvc.perform(patch(API + "/{id}/desactivar", gasto.id())
-                .header(HttpHeaders.AUTHORIZATION, usuario.autorizacion()))
+                .header(HttpHeaders.AUTHORIZATION, autorizacion(usuario)))
             .andExpect(status().isOk()).andReturn().getResponse();
         return json.readValue(respuesta.getContentAsByteArray(), GastoResponse.class);
       } catch (Exception e) {
@@ -468,7 +471,7 @@ class UltimaEjecucionGastoTests {
     });
     assertThat(baja.activo()).isFalse();
     assertThat(listar(usuario, API)).isEmpty();
-    mvc.perform(get(API + "/{id}", gasto.id()).header(HttpHeaders.AUTHORIZATION, usuario.autorizacion()))
+    mvc.perform(get(API + "/{id}", gasto.id()).header(HttpHeaders.AUTHORIZATION, autorizacion(usuario)))
         .andExpect(status().isNotFound());
     Estado despues = estado(usuario);
     assertThat(despues.obligaciones()).isEqualTo(antes.obligaciones());
@@ -521,20 +524,18 @@ class UltimaEjecucionGastoTests {
     var gasto = crearGasto(usuario, NOVIEMBRE);
     aportar(gasto, "40", NOVIEMBRE);
     Long obligacion = generar(gasto, NOVIEMBRE);
-    LocalDateTime horaUtc = NOVIEMBRE.atTime(0, 5).atZone(MADRID)
-        .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    OffsetDateTime horaUtc = NOVIEMBRE.atTime(0, 5).atZone(MADRID).toOffsetDateTime()
+        .withOffsetSameInstant(ZoneOffset.UTC);
     assertThat(horaUtc.toLocalDate()).isEqualTo(NOVIEMBRE.minusDays(1));
 
-    assertThat(enFecha(NOVIEMBRE, horaUtc, () -> intentos.intentarEjecutar(obligacion, NOVIEMBRE))).isTrue();
+    assertThat(enHora(horaUtc, () -> intentos.intentarEjecutar(obligacion, NOVIEMBRE))).isTrue();
     var confirmada = obligacion(obligacion);
     assertThat(confirmada).isEqualTo(new Obligacion(
         "EJECUTADO", 1, NOVIEMBRE, horaUtc, horaUtc, confirmada.movimientoId()));
     assertThat(cargos(gasto)).containsExactly(new Cargo(confirmada.movimientoId(), NOVIEMBRE, IMPORTE));
     assertThat(historial(obligacion)).containsExactly(new Intento("EJECUTADO", horaUtc));
-    // El fixture reproduce PostgreSQL en UTC sin cambiar la zona del contenedor ni de la JVM.
-    assertThat(jdbc.sql("UPDATE movimientos SET fecha_creacion = :fecha WHERE id = :id")
-        .param("fecha", horaUtc).param("id", confirmada.movimientoId()).update()).isOne();
-    assertThat(detalle(usuario, gasto.id()).ultimaEjecucion()).isEqualTo(horaUtc.toLocalDate());
+    assertThat(registroDelCargo(obligacion)).isEqualTo(horaUtc);
+    assertThat(detalle(usuario, gasto.id()).ultimaEjecucion()).isEqualTo(NOVIEMBRE);
   }
 
   @ParameterizedTest
@@ -606,7 +607,8 @@ class UltimaEjecucionGastoTests {
         WHERE id = 2
         """);
     migraciones.target("15").load().migrate();
-    var legado = new Titular(1L, "Bearer " + jwt.generarToken(1L, "historial-m1@example.test"));
+    migraciones.target("16").load().migrate();
+    var legado = new Titular(1L, "historial-m1@example.test");
 
     new TransactionTemplate(transacciones).executeWithoutResult(tx -> {
       jdbc.sql("SET LOCAL search_path TO " + esquema).update();
@@ -647,7 +649,7 @@ class UltimaEjecucionGastoTests {
   private Titular crearTitular() {
     String email = "m1-" + UUID.randomUUID() + "@example.test";
     Long id = usuarios.registrarUsuario(new RegistroUsuarioRequest("Titular M1", email, "contrasena-sintetica")).id();
-    return new Titular(id, "Bearer " + jwt.generarToken(id, email));
+    return new Titular(id, email);
   }
 
   private Gasto crearGasto(Titular titular, LocalDate primerPeriodo) {
@@ -662,15 +664,16 @@ class UltimaEjecucionGastoTests {
   }
 
   private Gasto crearGasto(Titular titular, LocalDate primerPeriodo, Long sobre) {
-    Long id = gastos.crearGasto(titular.id(), new GastoRequest(NOMBRE, IMPORTE, (short) 10, sobre)).id();
-    fijarAltaDePrueba(id, primerPeriodo);
+    Long id = enFecha(primerPeriodo.withDayOfMonth(1),
+        () -> gastos.crearGasto(titular.id(), new GastoRequest(NOMBRE, IMPORTE, (short) 10, sobre)).id());
     return new Gasto(titular, id, sobre);
   }
 
   private void fijarAltaDePrueba(Long id, LocalDate primerPeriodo) {
-    // La fecha de creación la genera PostgreSQL y no la modifica el reloj Java fijado por el test.
-    jdbc.sql("UPDATE gastos_recurrentes SET fecha_creacion = :fecha WHERE id = :id")
-        .param("fecha", primerPeriodo.withDayOfMonth(1).atStartOfDay()).param("id", id).update();
+    jdbc.sql("""
+        UPDATE gastos_recurrentes SET fecha_creacion = :instante, fecha_alta_negocio = :fecha WHERE id = :id
+        """).param("instante", instante(primerPeriodo.withDayOfMonth(1)))
+        .param("fecha", primerPeriodo.withDayOfMonth(1)).param("id", id).update();
   }
 
   private void aportar(Gasto gasto, String importe, LocalDate fecha) {
@@ -693,19 +696,17 @@ class UltimaEjecucionGastoTests {
     Long obligacion = generar(gasto, programada);
     assertThat(enFecha(fechaReal, () -> intentos.intentarEjecutar(obligacion, fechaReal))).isTrue();
     comprobarEjecucion(gasto, obligacion, programada, fechaReal, 1);
-    fijarRegistroDelCargo(obligacion, fechaReal);
+    comprobarRegistroDelCargo(obligacion, fechaReal);
     return obligacion;
   }
 
-  private void fijarRegistroDelCargo(Long obligacion, LocalDate fecha) {
-    // El reloj Java simulado no afecta al timestamp que asigna PostgreSQL al movimiento.
-    assertThat(jdbc.sql("UPDATE movimientos SET fecha_creacion = :fecha WHERE id = :id")
-        .param("fecha", instante(fecha)).param("id", obligacion(obligacion).movimientoId()).update()).isOne();
+  private void comprobarRegistroDelCargo(Long obligacion, LocalDate fecha) {
+    assertThat(registroDelCargo(obligacion)).isEqualTo(instante(fecha));
   }
 
-  private LocalDateTime registroDelCargo(Long obligacion) {
+  private OffsetDateTime registroDelCargo(Long obligacion) {
     return jdbc.sql("SELECT fecha_creacion FROM movimientos WHERE id = :id")
-        .param("id", obligacion(obligacion).movimientoId()).query(LocalDateTime.class).single();
+        .param("id", obligacion(obligacion).movimientoId()).query(OffsetDateTime.class).single();
   }
 
   private Long prepararExitoAnterior(Gasto gasto, LocalDate programada, LocalDate fechaReal) {
@@ -778,13 +779,13 @@ class UltimaEjecucionGastoTests {
   }
 
   private GastoResponse detalle(Titular titular, Long gasto) throws Exception {
-    var response = mvc.perform(get(API + "/{id}", gasto).header(HttpHeaders.AUTHORIZATION, titular.autorizacion()))
+    var response = mvc.perform(get(API + "/{id}", gasto).header(HttpHeaders.AUTHORIZATION, autorizacion(titular)))
         .andExpect(status().isOk()).andReturn().getResponse();
     return json.readValue(response.getContentAsByteArray(), GastoResponse.class);
   }
 
   private List<GastoResponse> listar(Titular titular, String endpoint) throws Exception {
-    var response = mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, titular.autorizacion()))
+    var response = mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, autorizacion(titular)))
         .andExpect(status().isOk()).andReturn().getResponse();
     return List.of(json.readValue(response.getContentAsByteArray(), GastoResponse[].class));
   }
@@ -814,31 +815,31 @@ class UltimaEjecucionGastoTests {
     return jdbc.sql(sql).param("usuario", titular.id()).query().listOfRows();
   }
 
-  private static <T> T enFecha(LocalDate fecha, Supplier<T> operacion) {
-    return enFecha(fecha, instante(fecha), operacion);
+  private <T> T enFecha(LocalDate fecha, Supplier<T> operacion) {
+    return enHora(instante(fecha), operacion);
   }
 
-  private static <T> T enFecha(LocalDate fecha, LocalDateTime hora, Supplier<T> operacion) {
-    try (var fechaJava = mockStatic(LocalDate.class, CALLS_REAL_METHODS);
-         var horaJava = mockStatic(LocalDateTime.class, CALLS_REAL_METHODS)) {
-      fechaJava.when(LocalDate::now).thenReturn(fecha);
-      fechaJava.when(() -> LocalDate.now(MADRID)).thenReturn(fecha);
-      horaJava.when(LocalDateTime::now).thenReturn(hora);
+  private <T> T enHora(OffsetDateTime hora, Supplier<T> operacion) {
+    try (var alcance = reloj.fijar(hora.toInstant())) {
       return operacion.get();
     }
   }
 
-  private static LocalDateTime instante(LocalDate fecha) {
-    return fecha.atTime(12, 30);
+  private static OffsetDateTime instante(LocalDate fecha) {
+    return RelojPruebas.marcaMadrid(fecha.atTime(12, 30)).withOffsetSameInstant(ZoneOffset.UTC);
   }
 
-  private record Titular(Long id, String autorizacion) {}
+  private String autorizacion(Titular titular) {
+    return "Bearer " + jwt.generarToken(titular.id(), titular.email());
+  }
+
+  private record Titular(Long id, String email) {}
   private enum Contradiccion { TITULAR, TIPO, CONFIGURACION, PERIODO, SOBRE, CONCEPTO, IMPORTE, FECHA_ECONOMICA }
   private record Gasto(Titular titular, Long id, Long sobre) {}
   private record Cargo(Long id, LocalDate fecha, BigDecimal importe) {}
-  private record Intento(String resultado, LocalDateTime fechaIntento) {}
+  private record Intento(String resultado, OffsetDateTime fechaIntento) {}
   private record Obligacion(String estado, int numeroIntentos, LocalDate fechaProgramada,
-                            LocalDateTime fechaEjecucion, LocalDateTime fechaUltimoIntento, Long movimientoId) {}
+                            OffsetDateTime fechaEjecucion, OffsetDateTime fechaUltimoIntento, Long movimientoId) {}
   private record Estado(List<Map<String, Object>> gastos, List<Map<String, Object>> obligaciones,
                         List<Map<String, Object>> intentos, List<Map<String, Object>> movimientos,
                         List<Map<String, Object>> presupuesto, List<Map<String, Object>> notificaciones) {}

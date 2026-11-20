@@ -10,9 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.presupuesto.dto.ResumenPresupuestoResponse;
-import com.example.demo.sobre.dto.SaldoSobreResponse;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
+import com.example.demo.sobre.dto.SaldoSobreResponse;
+import com.example.demo.temporal.TiempoNegocio;
 
 @Service
 public class ResumenPresupuestoService {
@@ -20,11 +21,14 @@ public class ResumenPresupuestoService {
   private final MovimientoService movimientoService;
   private final MovimientoPresupuestoService movimientoPresupuestoService;
   private final SobreRepository sobreRepository;
+  private final TiempoNegocio tiempo;
 
   public ResumenPresupuestoService(
       MovimientoService movimientoService,
       MovimientoPresupuestoService movimientoPresupuestoService,
-      SobreRepository sobreRepository) {
+      SobreRepository sobreRepository,
+      TiempoNegocio tiempo) {
+      this.tiempo = tiempo;
 
     this.movimientoService = movimientoService;
     this.movimientoPresupuestoService = movimientoPresupuestoService;
@@ -38,7 +42,7 @@ public class ResumenPresupuestoService {
 
     List<Sobre> sobres = sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId);
 
-    YearMonth mesActual = YearMonth.now();
+    YearMonth mesActual = YearMonth.from(tiempo.hoy());
 
     LocalDate desde = mesActual.atDay(1);
     LocalDate hasta = mesActual.plusMonths(1).atDay(1);

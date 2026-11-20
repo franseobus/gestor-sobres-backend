@@ -45,6 +45,7 @@ import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
 import com.example.demo.support.EjecutorConcurrente;
 import com.example.demo.support.IsolatedPostgres;
+import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
@@ -77,8 +78,8 @@ class CicloRecurrenteConcurrenteTests {
     presupuesto.retirar(usuario, new RetirarPresupuestoRequest(
         sobre, new BigDecimal("20"), "Retirada de preparación"));
     Long gasto = crearGasto(usuario, sobre, "Recurrente concurrente", "60");
-    LocalDate periodo = YearMonth.now().minusMonths(1).atDay(1);
-    jdbc.sql("UPDATE gastos_recurrentes SET fecha_creacion = :creacion WHERE id = :gasto")
+    LocalDate periodo = YearMonth.now(RelojPruebas.MADRID).minusMonths(1).atDay(1);
+    jdbc.sql("UPDATE gastos_recurrentes SET fecha_creacion = CAST(:creacion AS timestamp) AT TIME ZONE 'Europe/Madrid', fecha_alta_negocio = CAST(:creacion AS date) WHERE id = :gasto")
         .param("creacion", periodo.minusDays(1)).param("gasto", gasto).update();
     Long obligacion = crearObligacionDePrueba(gasto, sobre, periodo);
     String error = "Fallo sintético al registrar el intento exitoso";
@@ -143,7 +144,7 @@ class CicloRecurrenteConcurrenteTests {
     assertThat(ejecucion.getFechaEjecucion()).isNull();
     assertThat(ejecucion.getUltimoError()).isEqualTo(errorSeguro);
 
-    var intentos = repositorioIntentos.findAllByEjecucion_IdOrderByFechaIntentoAsc(obligacion);
+    var intentos = repositorioIntentos.findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(obligacion);
     assertThat(intentos).singleElement().satisfies(intento -> {
       assertThat(intento.getResultado()).isEqualTo(ResultadoGastoRecurrenteIntento.FALLIDO);
       assertThat(intento.getError()).isEqualTo(errorSeguro);
@@ -163,7 +164,7 @@ class CicloRecurrenteConcurrenteTests {
         .param("usuario", usuario).query(String.class).list()).containsExactlyInAnyOrder("Ingreso", "Gasto manual");
     assertThat(jdbc.sql("SELECT concepto FROM movimientos_presupuesto WHERE usuario_id = :usuario ORDER BY id")
         .param("usuario", usuario).query(String.class).list())
-        .containsExactly("Asignación inicial: Sobre", "Asignación mensual " + YearMonth.now(),
+        .containsExactly("Asignación inicial: Sobre", "Asignación mensual " + YearMonth.now(RelojPruebas.MADRID),
             "Retirada de preparación");
   }
 
@@ -176,7 +177,7 @@ class CicloRecurrenteConcurrenteTests {
     Long gastoA = crearGasto(usuarioA, sobreA, "Gasto del primer usuario", "30");
     Long primerGastoB = crearGasto(usuarioB, sobreB, "Primer gasto del segundo usuario", "30");
     Long ultimoGastoB = crearGasto(usuarioB, sobreB, "Segundo gasto del segundo usuario", "30");
-    LocalDate periodo = YearMonth.now().plusMonths(1).atDay(1);
+    LocalDate periodo = YearMonth.now(RelojPruebas.MADRID).plusMonths(1).atDay(1);
     String error = "Fallo sintético al generar la segunda obligación del mismo usuario";
 
     doAnswer(invocacion -> {

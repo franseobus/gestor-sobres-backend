@@ -1,7 +1,7 @@
 
 package com.example.demo.notificacion;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrenteEjecucionIntento;
@@ -69,13 +69,12 @@ public class Notificacion {
     @Column(
         name = "fecha_creacion",
         nullable = false,
-        insertable = false,
         updatable = false
     )
-    private LocalDateTime fechaCreacion;
+    private Instant fechaCreacion;
 
     @Column(name = "fecha_lectura")
-    private LocalDateTime fechaLectura;
+    private Instant fechaLectura;
 
     public Long getId() {
         return id;
@@ -153,15 +152,19 @@ public class Notificacion {
         this.leida = leida;
     }
 
-    public LocalDateTime getFechaCreacion() {
+    public Instant getFechaCreacion() {
         return fechaCreacion;
     }
 
-    public LocalDateTime getFechaLectura() {
+    public void setFechaCreacion(Instant fechaCreacion) {
+      this.fechaCreacion = fechaCreacion;
+    }
+
+    public Instant getFechaLectura() {
         return fechaLectura;
     }
 
-    public void setFechaLectura(LocalDateTime fechaLectura) {
+    public void setFechaLectura(Instant fechaLectura) {
         this.fechaLectura = fechaLectura;
     }
 }
