@@ -310,15 +310,7 @@ public class SobreService {
             boolean incluirPresupuestoNuevo,
             BigDecimal presupuestoNuevo) {
 
-        List<Sobre> sobresActivos = sobreRepository
-                .findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(
-                        usuarioId);
-
-        BigDecimal presupuestoTotal = sobresActivos.stream()
-                .filter(sobre -> sobreIdExcluir == null
-                        || !sobre.getId().equals(sobreIdExcluir))
-                .map(Sobre::getPresupuestoMensual)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal presupuestoTotal = sobreRepository.sumarPresupuestosActivos(usuarioId, sobreIdExcluir);
 
         if (incluirPresupuestoNuevo) {
             presupuestoTotal = presupuestoTotal.add(presupuestoNuevo);

@@ -1,92 +1,52 @@
 package com.example.demo.presupuesto;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
-import com.example.demo.movimiento.MovimientoService;
 import com.example.demo.presupuesto.dto.ResumenPresupuestoResponse;
-import com.example.demo.sobre.Sobre;
-import com.example.demo.sobre.SobreRepository;
 import com.example.demo.sobre.dto.SaldoSobreResponse;
 import com.example.demo.temporal.TiempoNegocio;
 
 @Service
 public class ResumenPresupuestoService {
 
-  private final MovimientoService movimientoService;
-  private final MovimientoPresupuestoService movimientoPresupuestoService;
-  private final SobreRepository sobreRepository;
+  private final MovimientoPresupuestoRepository movimientosPresupuesto;
   private final TiempoNegocio tiempo;
 
-  public ResumenPresupuestoService(
-      MovimientoService movimientoService,
-      MovimientoPresupuestoService movimientoPresupuestoService,
-      SobreRepository sobreRepository,
-      TiempoNegocio tiempo) {
-      this.tiempo = tiempo;
-
-    this.movimientoService = movimientoService;
-    this.movimientoPresupuestoService = movimientoPresupuestoService;
-    this.sobreRepository = sobreRepository;
+  public ResumenPresupuestoService(MovimientoPresupuestoRepository movimientosPresupuesto, TiempoNegocio tiempo) {
+    this.movimientosPresupuesto = movimientosPresupuesto;
+    this.tiempo = tiempo;
   }
 
   @Transactional(readOnly = true)
   public ResumenPresupuestoResponse consultarResumen(Long usuarioId) {
+    var desde = YearMonth.from(tiempo.hoy()).atDay(1);
+    var filas = movimientosPresupuesto.buscarResumen(usuarioId, desde, desde.plusMonths(1));
+    if (filas.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+    }
 
-    BigDecimal saldoTotal = movimientoService.consultarSaldoTotal(usuarioId);
-
-    List<Sobre> sobres = sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId);
-
-    YearMonth mesActual = YearMonth.from(tiempo.hoy());
-
-    LocalDate desde = mesActual.atDay(1);
-    LocalDate hasta = mesActual.plusMonths(1).atDay(1);
-
-    List<SaldoSobreResponse> saldosSobres =
-        sobres.stream()
-            .map(
-                sobre -> {
-                  BigDecimal gastadoMes =
-                      movimientoService.consultarGastosSobrePeriodo(
-                          usuarioId, sobre.getId(), desde, hasta);
-
-                  BigDecimal salidasPresupuesto =
-                      movimientoPresupuestoService.consultarSalidasPresupuestoSobrePeriodo(
-                          usuarioId, sobre.getId(), desde, hasta);
-
-                  BigDecimal saldo =
-                      movimientoPresupuestoService.consultarSaldoSobre(usuarioId, sobre.getId());
-
-                  BigDecimal consumidoMes = gastadoMes.subtract(salidasPresupuesto);
-
-                  BigDecimal totalReferenciaBarra = saldo.add(consumidoMes);
-
-                  return new SaldoSobreResponse(
-                      sobre.getId(),
-                      sobre.getNombre(),
-                      sobre.getDescripcion(),
-                      sobre.getIcono(),
-                      sobre.getColor(),
-                      sobre.getPresupuestoMensual(),
-                      gastadoMes,
-                      saldo,
-                      consumidoMes,
-                      totalReferenciaBarra);
-                })
-            .toList();
-
-    BigDecimal totalSaldosSobres =
-        saldosSobres.stream()
-            .map(SaldoSobreResponse::saldo)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-    BigDecimal saldoSinAsignar = saldoTotal.subtract(totalSaldosSobres);
-
-    return new ResumenPresupuestoResponse(saldoTotal, saldoSinAsignar, saldosSobres);
+    var saldos = new ArrayList<SaldoSobreResponse>();
+    BigDecimal saldoTotal = filas.getFirst().getSaldoTotal();
+    BigDecimal sinAsignar = saldoTotal;
+    for (var fila : filas) {
+      if (fila.getSobreId() == null) {
+        continue;
+      }
+      BigDecimal consumido = fila.getGastado().subtract(fila.getSalidas());
+      BigDecimal saldo = fila.getSaldo();
+      sinAsignar = sinAsignar.subtract(saldo);
+      saldos.add(new SaldoSobreResponse(fila.getSobreId(), fila.getNombre(), fila.getDescripcion(),
+          fila.getIcono(), fila.getColor(), fila.getPresupuestoMensual(), fila.getGastado(), saldo,
+          consumido, saldo.add(consumido)));
+    }
+    return new ResumenPresupuestoResponse(saldoTotal, sinAsignar, List.copyOf(saldos));
   }
 }

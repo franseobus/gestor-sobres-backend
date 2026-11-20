@@ -49,12 +49,7 @@ public class ValidadorPresupuestoSobre {
     }
 
     private BigDecimal sumarGastosActivos(Long usuarioId, Long sobreId, Long gastoIdExcluir) {
-        return gastoRepository
-                .findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(usuarioId, sobreId)
-                .stream()
-                .filter(gasto -> !gasto.getId().equals(gastoIdExcluir))
-                .map(GastoRecurrente::getImporte)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return gastoRepository.sumarGastosActivos(usuarioId, sobreId, gastoIdExcluir);
     }
 
     private static void validarCobertura(

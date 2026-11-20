@@ -58,7 +58,7 @@ class VerifierTests(unittest.TestCase):
             LOADER: b"\xca\xfe\xba\xbe synthetic loader",
             MAIN: b"\xca\xfe\xba\xbe synthetic main",
             LIB: nested.getvalue(),
-            **{migration(n): f"SELECT 777; -- A9 synthetic V{n}.\n" for n in range(1, 17)},
+            **{migration(n): f"SELECT 777; -- A9 synthetic V{n}.\n" for n in range(1, 18)},
         }
         entries.update(replacements or {})
         with warnings.catch_warnings(), ZipFile(target, "w", compression=ZIP_STORED) as jar:
@@ -218,6 +218,16 @@ class VerifierTests(unittest.TestCase):
     def test_v16_ilegible(self):
         self.verify(self.make_jar(replacements={migration(16): b"\xff\xfe\xfd"}), False, "migración")
 
+    def test_v17_ausente(self):
+        self.verify(self.make_jar(without=(migration(17),)), False, "V17")
+
+    def test_v17_duplicada(self):
+        self.verify(self.make_jar(extras=((PREFIX + "db/migration/V17__other.sql", "SELECT 17;"),)),
+                    False, "duplicada")
+
+    def test_v17_ilegible(self):
+        self.verify(self.make_jar(replacements={migration(17): b"\xff\xfe\xfd"}), False, "migración")
+
     def test_archivo_inexistente_o_formato_incompatible(self):
         self.verify(self.root / "missing.jar", False, "No se pudo leer")
         invalid = self.root / "invalid.jar"
@@ -253,6 +263,7 @@ class GitIgnoreTests(unittest.TestCase):
             "src/main/resources/application.properties",
             "src/main/resources/db/migration/V15__recuperacion_historica_de_obligaciones.sql",
             "src/main/resources/db/migration/V16__unificar_marcas_temporales_y_alta_de_negocio.sql",
+            "src/main/resources/db/migration/V17__indices_consultas_financieras.sql",
             "docs/application-prod.properties.example",
         ):
             with self.subTest(path=path):

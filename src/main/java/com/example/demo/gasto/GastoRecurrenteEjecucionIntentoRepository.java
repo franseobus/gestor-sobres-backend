@@ -13,6 +13,8 @@ public interface GastoRecurrenteEjecucionIntentoRepository
     List<GastoRecurrenteEjecucionIntento>
             findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(Long ejecucionId);
 
+    long countByEjecucion_IdAndResultado(Long ejecucionId, ResultadoGastoRecurrenteIntento resultado);
+
     @Query("""
             SELECT i
             FROM GastoRecurrenteEjecucionIntento i

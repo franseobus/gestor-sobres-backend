@@ -1,7 +1,6 @@
 package com.example.demo.gasto;
 
 import java.time.LocalDate;
-import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -143,15 +142,8 @@ public class GastoRecurrenteEjecucionIntentoService {
 
         if (gastoRecuperado) {
 
-            List<GastoRecurrenteEjecucionIntento> intentosAnteriores =
-                    intentoRepository.findAllByEjecucion_IdOrderByFechaIntentoAscIdAsc(
-                            ejecucionId
-                    );
-
-            long fallosPrevios = intentosAnteriores.stream()
-                    .filter(i -> i.getResultado()
-                            == ResultadoGastoRecurrenteIntento.FALLIDO)
-                    .count();
+            long fallosPrevios = intentoRepository.countByEjecucion_IdAndResultado(
+                    ejecucionId, ResultadoGastoRecurrenteIntento.FALLIDO);
 
             String nombreGasto = ejecucion.getNombre();
 

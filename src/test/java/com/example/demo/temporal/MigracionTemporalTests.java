@@ -43,9 +43,9 @@ class MigracionTemporalTests {
   @Autowired private JdbcClient jdbc;
 
   @Test
-  void unaInstalacionLimpiaInstalaV1AV16ConEsquemaValidadoPorHibernate() {
+  void unaInstalacionLimpiaInstalaV1AV17ConEsquemaValidadoPorHibernate() {
     assertThat(jdbc.sql("SELECT version::integer FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank")
-        .query(Integer.class).list()).containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(1, 16).boxed().toList());
+        .query(Integer.class).list()).containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(1, 17).boxed().toList());
     verificarEsquema(jdbc);
   }
 

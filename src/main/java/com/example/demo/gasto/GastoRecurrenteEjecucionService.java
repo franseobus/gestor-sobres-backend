@@ -3,7 +3,11 @@ package com.example.demo.gasto;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +17,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.recurrente.ClaveObligacion;
 import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.recurrente.MotivoFalloRecurrente;
@@ -78,25 +83,41 @@ public class GastoRecurrenteEjecucionService {
         if (corte != null) {
             corte.validar(tiempo.hoy());
         }
-        List<GastoRecurrente> gastos =
-                gastoRepository.buscarGastosActivosOrdenados(usuarioId);
+        var gastos = gastoRepository.buscarGastosActivosOrdenados(usuarioId);
+        var existentes = cargarClavesActivas(usuarioId, gastos, fechaActual);
 
         int obligacionesCreadas = 0;
-
         for (GastoRecurrente gasto : gastos) {
-            obligacionesCreadas += generarVencidas(gasto, fechaActual);
+            obligacionesCreadas += generarVencidas(gasto, fechaActual, existentes);
         }
-
         return obligacionesCreadas;
     }
 
     /** Materializa los vencimientos de la configuración bajo el bloqueo financiero del llamador. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void materializarVencidas(GastoRecurrente gasto, LocalDate fechaActual) {
-        generarVencidas(gasto, fechaActual);
+        if (gasto.isActivo()) {
+            LocalDate inicio = gasto.inicioDeVencimientosAcreditado();
+            Set<ClaveObligacion> existentes = inicio == null || inicio.isAfter(fechaActual)
+                    ? Set.of()
+                    : new HashSet<>(ejecucionRepository.buscarClavesDeConfiguracion(gasto.getId(),
+                            inicio.withDayOfMonth(1), fechaActual.withDayOfMonth(1)));
+            generarVencidas(gasto, fechaActual, existentes);
+        }
     }
 
-    private int generarVencidas(GastoRecurrente gasto, LocalDate fechaActual) {
+    private Set<ClaveObligacion> cargarClavesActivas(
+            Long usuarioId, List<GastoRecurrente> configuraciones, LocalDate fechaActual) {
+        var desde = configuraciones.stream().map(GastoRecurrente::inicioDeVencimientosAcreditado)
+                .filter(Objects::nonNull).min(Comparator.naturalOrder());
+        if (desde.isEmpty() || desde.get().isAfter(fechaActual)) {
+            return Set.of();
+        }
+        return new HashSet<>(ejecucionRepository.buscarClavesActivasDelUsuario(usuarioId,
+                desde.get().withDayOfMonth(1), fechaActual.withDayOfMonth(1)));
+    }
+
+    private int generarVencidas(GastoRecurrente gasto, LocalDate fechaActual, Set<ClaveObligacion> existentes) {
         LocalDate inicio = gasto.inicioDeVencimientosAcreditado();
         if (!gasto.isActivo() || inicio == null) {
             return 0;
@@ -122,13 +143,7 @@ public class GastoRecurrenteEjecucionService {
                 continue;
             }
 
-            boolean yaExiste = ejecucionRepository
-                    .findByGastoRecurrente_IdAndPeriodo(
-                            gasto.getId(),
-                            periodo.atDay(1))
-                    .isPresent();
-
-            if (yaExiste) {
+            if (existentes.contains(new ClaveObligacion(gasto.getId(), periodo.atDay(1)))) {
                 continue;
             }
 

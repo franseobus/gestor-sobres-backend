@@ -10,10 +10,26 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.example.demo.recurrente.ClaveObligacion;
+
 import jakarta.persistence.LockModeType;
 
 public interface IngresoRecurrenteEjecucionRepository
         extends JpaRepository<IngresoRecurrenteEjecucion, Long> {
+
+    @Query("""
+            SELECT new com.example.demo.recurrente.ClaveObligacion(c.id, e.periodo)
+            FROM IngresoRecurrenteEjecucion e JOIN e.ingresoRecurrente c
+            WHERE c.usuario.id = :usuarioId AND c.activo = true AND e.periodo BETWEEN :desde AND :hasta
+            """)
+    List<ClaveObligacion> buscarClavesActivasDelUsuario(Long usuarioId, LocalDate desde, LocalDate hasta);
+
+    @Query("""
+            SELECT new com.example.demo.recurrente.ClaveObligacion(e.ingresoRecurrente.id, e.periodo)
+            FROM IngresoRecurrenteEjecucion e
+            WHERE e.ingresoRecurrente.id = :configuracionId AND e.periodo BETWEEN :desde AND :hasta
+            """)
+    List<ClaveObligacion> buscarClavesDeConfiguracion(Long configuracionId, LocalDate desde, LocalDate hasta);
 
     boolean existsByMovimiento_Id(Long id);
 

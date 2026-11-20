@@ -2,11 +2,13 @@ package com.example.demo.movimiento;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -154,7 +156,6 @@ public class MovimientoService {
         if (guardado.getTipo() == TipoMovimiento.GASTO) {
             ejecutarCoberturaGasto(
                     usuarioId,
-                    sobre,
                     coberturaPreparada,
                     guardado, hoy);
         }
@@ -174,13 +175,9 @@ public class MovimientoService {
             Sobre sobreDestino,
             MovimientoRequest request) {
 
-        BigDecimal saldoSobre = sobreDestino != null
-                ? movimientoPresupuestoService.consultarSaldoSobre(
-                        usuarioId, sobreDestino.getId())
-                : BigDecimal.ZERO;
-
-        BigDecimal saldoSinAsignar =
-                movimientoPresupuestoService.consultarSaldoSinAsignar(usuarioId);
+        var saldos = movimientoPresupuestoService.consultarSaldos(usuarioId);
+        BigDecimal saldoSobre = sobreDestino == null ? BigDecimal.ZERO : saldos.saldosSobres().get(sobreDestino.getId());
+        BigDecimal saldoSinAsignar = saldos.sinAsignar();
 
         BigDecimal saldoDisponibleSinAsignar =
                 saldoSinAsignar.max(BigDecimal.ZERO);
@@ -206,6 +203,7 @@ public class MovimientoService {
         }
 
         List<CoberturaMovimientoRequest> coberturas = request.coberturas();
+        Map<Long, BigDecimal> importesPorOrigen = Map.of();
 
         if (importePendiente.compareTo(BigDecimal.ZERO) > 0) {
 
@@ -218,14 +216,12 @@ public class MovimientoService {
                         importePendiente,
                         consultarSobresDisponiblesCobertura(
                                 usuarioId,
-                                sobreDestino != null ? sobreDestino.getId() : null));
+                                sobreDestino != null ? sobreDestino.getId() : null,
+                                saldos.saldosSobres()));
             }
 
-            validarCoberturas(
-                    usuarioId,
-                    sobreDestino,
-                    coberturas,
-                    importePendiente);
+            importesPorOrigen = validarCoberturas(usuarioId, sobreDestino, coberturas,
+                    importePendiente, saldos.saldosSobres());
 
         } else if (coberturas != null && !coberturas.isEmpty()) {
 
@@ -233,82 +229,27 @@ public class MovimientoService {
                     "No se necesitan coberturas adicionales para realizar este gasto.");
         }
 
-        return new CoberturaPreparada(
-                importeAsignar,
-                coberturas);
+        return new CoberturaPreparada(importeAsignar, importesPorOrigen);
     }
 
     private void ejecutarCoberturaGasto(
-            Long usuarioId,
-            Sobre sobreDestino,
-            CoberturaPreparada coberturaPreparada,
-            Movimiento movimientoEconomico,
-            LocalDate hoy) {
-
-        if (sobreDestino != null
-                && coberturaPreparada.importeAsignar()
-                        .compareTo(BigDecimal.ZERO) > 0) {
-
-            movimientoPresupuestoService.asignarPorMovimiento(
-                    usuarioId,
-                    sobreDestino.getId(),
-                    coberturaPreparada.importeAsignar(),
-                    "Cobertura automática de gasto",
-                    movimientoEconomico, hoy);
-        }
-
-        List<CoberturaMovimientoRequest> coberturas =
-                coberturaPreparada.coberturas();
-
-        if (coberturas != null) {
-
-            for (CoberturaMovimientoRequest cobertura : coberturas) {
-
-                if (sobreDestino != null) {
-
-                    movimientoPresupuestoService.transferirPorMovimiento(
-                            usuarioId,
-                            cobertura.sobreOrigenId(),
-                            sobreDestino.getId(),
-                            cobertura.importe(),
-                            "Cobertura de gasto",
-                            movimientoEconomico, hoy);
-
-                } else {
-
-                    movimientoPresupuestoService.retirarPorMovimiento(
-                            usuarioId,
-                            cobertura.sobreOrigenId(),
-                            cobertura.importe(),
-                            "Cobertura de gasto sin sobre",
-                            movimientoEconomico, hoy);
-                }
-            }
-        }
+            Long usuarioId, CoberturaPreparada cobertura, Movimiento movimiento, LocalDate hoy) {
+        movimientoPresupuestoService.aplicarCoberturaDeGasto(usuarioId, movimiento,
+                cobertura.importeAsignar(), cobertura.coberturas(), hoy);
     }
 
-    private record CoberturaPreparada(
-            BigDecimal importeAsignar,
-            List<CoberturaMovimientoRequest> coberturas) {
-    }
+    private record CoberturaPreparada(BigDecimal importeAsignar, Map<Long, BigDecimal> coberturas) {}
 
-    private void validarCoberturas(
-            Long usuarioId,
-            Sobre sobreDestino,
-            List<CoberturaMovimientoRequest> coberturas,
-            BigDecimal importePendiente) {
+    private Map<Long, BigDecimal> validarCoberturas(
+            Long usuarioId, Sobre sobreDestino, List<CoberturaMovimientoRequest> coberturas,
+            BigDecimal importePendiente, Map<Long, BigDecimal> saldosSobres) {
 
-        Set<Long> sobresUtilizados = new HashSet<>();
-
+        Map<Long, BigDecimal> importesPorOrigen = new LinkedHashMap<>();
         BigDecimal importeTotalCoberturas = BigDecimal.ZERO;
-
-        List<Sobre> sobresActivos =
-                sobreRepository.findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(
-                        usuarioId);
-
-        Set<Long> idsSobresActivos = sobresActivos.stream()
-                .map(Sobre::getId)
-                .collect(java.util.stream.Collectors.toSet());
+        var ids = coberturas.stream().map(CoberturaMovimientoRequest::sobreOrigenId)
+                .filter(Objects::nonNull).distinct().toList();
+        var origenes = sobreRepository.findAllByUsuario_IdAndIdIn(usuarioId, ids).stream()
+                .collect(Collectors.toMap(Sobre::getId, sobre -> sobre));
 
         for (CoberturaMovimientoRequest cobertura : coberturas) {
 
@@ -325,7 +266,7 @@ public class MovimientoService {
                         "El importe de cada cobertura debe ser mayor que cero.");
             }
 
-            if (!sobresUtilizados.add(sobreOrigenId)) {
+            if (importesPorOrigen.putIfAbsent(sobreOrigenId, importe) != null) {
                 throw new IllegalArgumentException(
                         "No se puede utilizar el mismo sobre más de una vez.");
             }
@@ -337,16 +278,17 @@ public class MovimientoService {
                         "El sobre de destino no puede utilizarse como origen de la cobertura.");
             }
 
-            comprobarSobreDelUsuario(sobreOrigenId, usuarioId);
+            Sobre origen = origenes.get(sobreOrigenId);
+            if (origen == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sobre no encontrado");
+            }
 
-            if (!idsSobresActivos.contains(sobreOrigenId)) {
+            if (!origen.isActivo()) {
                 throw new IllegalArgumentException(
                         "No se puede utilizar un sobre desactivado como cobertura.");
             }
 
-            BigDecimal saldoDisponible =
-                    movimientoPresupuestoService.consultarSaldoSobre(
-                            usuarioId, sobreOrigenId);
+            BigDecimal saldoDisponible = saldosSobres.get(sobreOrigenId);
 
             if (saldoDisponible.compareTo(importe) < 0) {
                 throw new IllegalArgumentException(
@@ -365,6 +307,7 @@ public class MovimientoService {
                     "La suma de las coberturas debe ser exactamente "
                             + importePendiente + " euros.");
         }
+        return importesPorOrigen;
     }
 
     @Transactional
@@ -445,14 +388,9 @@ public class MovimientoService {
 
             ejecutarCoberturaGasto(
                     usuarioId,
-                    nuevoSobre,
                     coberturaPreparada,
                     movimiento, hoy);
-            if (coberturaPreparada.coberturas() != null) {
-                for (var cobertura : coberturaPreparada.coberturas()) {
-                    sobresAfectados.add(cobertura.sobreOrigenId());
-                }
-            }
+            sobresAfectados.addAll(coberturaPreparada.coberturas().keySet());
         }
 
         entityManager.flush();
@@ -530,17 +468,6 @@ public class MovimientoService {
 
         return movimientoRepository.calcularSaldoReal(
                 usuarioId, TipoMovimiento.INGRESO, TipoMovimiento.GASTO);
-    }
-
-    @Transactional(readOnly = true)
-    public BigDecimal consultarGastosSobrePeriodo(
-            Long usuarioId,
-            Long sobreId,
-            LocalDate desde,
-            LocalDate hasta) {
-
-        return movimientoRepository.calcularGastosSobrePeriodo(
-                usuarioId, sobreId, TipoMovimiento.GASTO, desde, hasta);
     }
 
     /**
@@ -671,7 +598,6 @@ public class MovimientoService {
 
         ejecutarCoberturaGasto(
                 usuarioId,
-                sobre,
                 coberturaPreparada,
                 guardado, hoy);
 
@@ -682,7 +608,8 @@ public class MovimientoService {
 
     private List<SobreDisponibleCoberturaResponse> consultarSobresDisponiblesCobertura(
             Long usuarioId,
-            Long sobreDestinoId) {
+            Long sobreDestinoId,
+            Map<Long, BigDecimal> saldosSobres) {
 
         return sobreRepository
                 .findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(usuarioId)
@@ -692,8 +619,7 @@ public class MovimientoService {
                 .map(sobre -> new SobreDisponibleCoberturaResponse(
                         sobre.getId(),
                         sobre.getNombre(),
-                        movimientoPresupuestoService.consultarSaldoSobre(
-                                usuarioId, sobre.getId())))
+                        saldosSobres.get(sobre.getId())))
                 .filter(sobre -> sobre.saldoDisponible()
                         .compareTo(BigDecimal.ZERO) > 0)
                 .toList();

@@ -3,7 +3,11 @@ package com.example.demo.ingreso;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +17,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.recurrente.ClaveObligacion;
 import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.temporal.TiempoNegocio;
@@ -182,25 +187,46 @@ public class IngresoRecurrenteEjecucionService {
         if (corte != null) {
             corte.validar(tiempo.hoy());
         }
-        List<IngresoRecurrente> ingresos =
-                ingresoRepository.buscarIngresosActivosOrdenados(usuarioId);
+        var ingresos = ingresoRepository.buscarIngresosActivosOrdenados(usuarioId);
+        var existentes = cargarClavesActivas(usuarioId, ingresos, fechaActual);
 
         int obligacionesCreadas = 0;
-
         for (IngresoRecurrente ingreso : ingresos) {
-            obligacionesCreadas += generarVencidas(ingreso, fechaActual);
+            obligacionesCreadas += generarVencidas(ingreso, fechaActual, existentes);
         }
-
+        if (obligacionesCreadas > 0) {
+            ejecucionRepository.flush();
+        }
         return obligacionesCreadas;
     }
 
     /** Materializa los vencimientos de la configuración bajo el bloqueo financiero del llamador. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void materializarVencidas(IngresoRecurrente ingreso, LocalDate fechaActual) {
-        generarVencidas(ingreso, fechaActual);
+        if (ingreso.isActivo()) {
+            LocalDate inicio = ingreso.inicioDeVencimientosAcreditado();
+            Set<ClaveObligacion> existentes = inicio == null || inicio.isAfter(fechaActual)
+                    ? Set.of()
+                    : new HashSet<>(ejecucionRepository.buscarClavesDeConfiguracion(ingreso.getId(),
+                            inicio.withDayOfMonth(1), fechaActual.withDayOfMonth(1)));
+            if (generarVencidas(ingreso, fechaActual, existentes) > 0) {
+                ejecucionRepository.flush();
+            }
+        }
     }
 
-    private int generarVencidas(IngresoRecurrente ingreso, LocalDate fechaActual) {
+    private Set<ClaveObligacion> cargarClavesActivas(
+            Long usuarioId, List<IngresoRecurrente> configuraciones, LocalDate fechaActual) {
+        var desde = configuraciones.stream().map(IngresoRecurrente::inicioDeVencimientosAcreditado)
+                .filter(Objects::nonNull).min(Comparator.naturalOrder());
+        if (desde.isEmpty() || desde.get().isAfter(fechaActual)) {
+            return Set.of();
+        }
+        return new HashSet<>(ejecucionRepository.buscarClavesActivasDelUsuario(usuarioId,
+                desde.get().withDayOfMonth(1), fechaActual.withDayOfMonth(1)));
+    }
+
+    private int generarVencidas(IngresoRecurrente ingreso, LocalDate fechaActual, Set<ClaveObligacion> existentes) {
         LocalDate inicio = ingreso.inicioDeVencimientosAcreditado();
         if (!ingreso.isActivo() || inicio == null) {
             return 0;
@@ -225,13 +251,7 @@ public class IngresoRecurrenteEjecucionService {
                 continue;
             }
 
-            boolean yaExiste = ejecucionRepository
-                    .findByIngresoRecurrente_IdAndPeriodo(
-                            ingreso.getId(),
-                            periodo.atDay(1))
-                    .isPresent();
-
-            if (yaExiste) {
+            if (existentes.contains(new ClaveObligacion(ingreso.getId(), periodo.atDay(1)))) {
                 continue;
             }
 
@@ -251,8 +271,6 @@ public class IngresoRecurrenteEjecucionService {
 
             obligacionesCreadas++;
         }
-
-        ejecucionRepository.flush();
 
         return obligacionesCreadas;
     }

@@ -1,6 +1,7 @@
 
 package com.example.demo.gasto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,14 @@ public interface GastoRepository extends JpaRepository<GastoRecurrente, Long> {
             findAllByUsuario_IdAndSobre_IdAndActivoTrueOrderByFechaCreacionAsc(
                     Long usuarioId,
                     Long sobreId);
+
+    @Query("""
+            SELECT COALESCE(SUM(g.importe), 0)
+            FROM GastoRecurrente g
+            WHERE g.usuario.id = :usuarioId AND g.sobre.id = :sobreId AND g.activo = true
+              AND (:excluirId IS NULL OR g.id <> :excluirId)
+            """)
+    BigDecimal sumarGastosActivos(Long usuarioId, Long sobreId, Long excluirId);
 
     boolean existsByIdAndUsuario_Id(Long id, Long usuarioId);
 

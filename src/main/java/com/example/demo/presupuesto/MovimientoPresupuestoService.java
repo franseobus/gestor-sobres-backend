@@ -17,12 +17,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.demo.movimiento.Movimiento;
-import com.example.demo.movimiento.MovimientoRepository;
 import com.example.demo.movimiento.TipoMovimiento;
 import com.example.demo.presupuesto.dto.AsignarPresupuestoRequest;
 import com.example.demo.presupuesto.dto.MovimientoHistorialProyeccion;
@@ -42,7 +42,6 @@ import com.example.demo.usuario.UsuarioRepository;
 public class MovimientoPresupuestoService {
 
   private final MovimientoPresupuestoRepository movimientoPresupuestoRepository;
-  private final MovimientoRepository movimientoRepository;
   private final UsuarioRepository usuarioRepository;
   private final SobreRepository sobreRepository;
   private final BloqueoFinancieroUsuario bloqueoFinanciero;
@@ -50,7 +49,6 @@ public class MovimientoPresupuestoService {
 
   public MovimientoPresupuestoService(
       MovimientoPresupuestoRepository movimientoPresupuestoRepository,
-      MovimientoRepository movimientoRepository,
       UsuarioRepository usuarioRepository,
       SobreRepository sobreRepository,
       BloqueoFinancieroUsuario bloqueoFinanciero,
@@ -58,7 +56,6 @@ public class MovimientoPresupuestoService {
       this.tiempo = tiempo;
 
     this.movimientoPresupuestoRepository = movimientoPresupuestoRepository;
-    this.movimientoRepository = movimientoRepository;
     this.usuarioRepository = usuarioRepository;
     this.sobreRepository = sobreRepository;
     this.bloqueoFinanciero = bloqueoFinanciero;
@@ -83,13 +80,12 @@ public class MovimientoPresupuestoService {
         request.sobreId(),
         request.importe(),
         request.concepto(),
-        null,
         fecha);
   }
 
   @Transactional
   public void asignarMensualmente(Long usuarioId, Long sobreId, BigDecimal importe, LocalDate fecha) {
-    asignar(usuarioId, sobreId, importe, "Asignación mensual " + YearMonth.from(fecha), null, fecha);
+    asignar(usuarioId, sobreId, importe, "Asignación mensual " + YearMonth.from(fecha), fecha);
   }
 
   @Transactional
@@ -107,7 +103,6 @@ public class MovimientoPresupuestoService {
         request.sobreId(),
         request.importe(),
         request.concepto(),
-        null,
         fecha);
   }
 
@@ -121,221 +116,165 @@ public class MovimientoPresupuestoService {
         request.sobreDestinoId(),
         request.importe(),
         request.concepto(),
-        null,
         null);
   }
 
-  // =========================================================
-  // OPERACIONES VINCULADAS A UN MOVIMIENTO ECONÓMICO
-  // =========================================================
+  @Transactional(propagation = Propagation.MANDATORY)
+  Map<Long, BigDecimal> repartirAsignacionMensual(
+      Long usuarioId, Map<Sobre, BigDecimal> pendientes, LocalDate fecha) {
+    if (pendientes.isEmpty()) {
+      return Map.of();
+    }
 
-  @Transactional
-  public MovimientoPresupuestoResponse asignarPorMovimiento(
-      Long usuarioId,
-      Long sobreId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fecha) {
-
-    validarMovimientoEconomico(usuarioId, movimientoEconomico);
-
-    return asignar(
-        usuarioId,
-        sobreId,
-        importe,
-        concepto,
-        movimientoEconomico,
-        fecha);
+    Usuario usuario = bloquearUsuario(usuarioId);
+    BigDecimal disponible = consultarSaldoSinAsignar(usuarioId);
+    String concepto = "Asignación mensual " + YearMonth.from(fecha);
+    Map<Long, BigDecimal> asignados = new LinkedHashMap<>();
+    for (var pendiente : pendientes.entrySet()) {
+      if (disponible.signum() <= 0) {
+        break;
+      }
+      Sobre sobre = pendiente.getKey();
+      BigDecimal importe = pendiente.getValue().min(disponible);
+      guardarAsignacion(usuario, sobre, importe, concepto, null, fecha, disponible);
+      asignados.put(sobre.getId(), importe);
+      disponible = disponible.subtract(importe);
+    }
+    return asignados;
   }
 
-  @Transactional
-  public List<MovimientoPresupuestoResponse> retirarPorMovimiento(
-      Long usuarioId,
-      Long sobreId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fecha) {
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void aplicarCoberturaDeGasto(
+      Long usuarioId, Movimiento movimiento, BigDecimal importeAsignar,
+      Map<Long, BigDecimal> coberturas, LocalDate fecha) {
+    validarMovimientoEconomico(usuarioId, movimiento);
+    if (movimiento.getId() == null || movimiento.getTipo() != TipoMovimiento.GASTO) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cobertura requiere un gasto guardado");
+    }
+    if (importeAsignar.signum() == 0 && coberturas.isEmpty()) {
+      return;
+    }
 
-    validarMovimientoEconomico(usuarioId, movimientoEconomico);
+    Usuario usuario = bloquearUsuario(usuarioId);
+    Sobre destino = movimiento.getSobre();
+    var saldos = consultarSaldos(usuarioId);
+    if (importeAsignar.signum() > 0) {
+      if (destino == null) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La asignación requiere un sobre de destino");
+      }
+      guardarAsignacion(usuario, destino, importeAsignar, "Cobertura automática de gasto",
+          movimiento, fecha, saldos.sinAsignar());
+    }
+    if (coberturas.isEmpty()) {
+      return;
+    }
 
-    return retirar(
-        usuarioId,
-        sobreId,
-        importe,
-        concepto,
-        movimientoEconomico,
-        fecha);
+    var origenes = sobreRepository.findAllByUsuario_IdAndIdIn(usuarioId, coberturas.keySet()).stream()
+        .collect(Collectors.toMap(Sobre::getId, sobre -> sobre));
+    // Bajo C2 los orígenes son distintos entre sí y nunca son el destino.
+    for (var cobertura : coberturas.entrySet()) {
+      Sobre origen = origenes.get(cobertura.getKey());
+      if (origen == null) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sobre no encontrado");
+      }
+
+      BigDecimal importe = cobertura.getValue();
+      BigDecimal saldoOrigen = saldos.saldosSobres().get(origen.getId());
+      if (destino == null) {
+        guardarRetirada(usuario, origen, importe, "Cobertura de gasto sin sobre", movimiento, fecha, saldoOrigen);
+      } else {
+        guardarTransferencia(usuario, origen, destino, importe, "Cobertura de gasto", movimiento, fecha, saldoOrigen);
+      }
+    }
   }
-
-  @Transactional
-  public List<MovimientoPresupuestoResponse> transferirPorMovimiento(
-      Long usuarioId,
-      Long sobreOrigenId,
-      Long sobreDestinoId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fecha) {
-
-    validarMovimientoEconomico(usuarioId, movimientoEconomico);
-
-    return transferir(
-        usuarioId,
-        sobreOrigenId,
-        sobreDestinoId,
-        importe,
-        concepto,
-        movimientoEconomico,
-        fecha);
-  }
-
-  // =========================================================
-  // LÓGICA INTERNA DE LAS OPERACIONES
-  // =========================================================
 
   private MovimientoPresupuestoResponse asignar(
-      Long usuarioId,
-      Long sobreId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fechaDelegada) {
-
+      Long usuarioId, Long sobreId, BigDecimal importe, String concepto, LocalDate fechaDelegada) {
     Usuario usuario = bloquearUsuario(usuarioId);
     LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
     ValidadorSobreActivo.validar(sobre, usuarioId);
+    return convertirAResponse(guardarAsignacion(usuario, sobre, importe, concepto, null, fecha,
+        consultarSaldoSinAsignar(usuarioId)));
+  }
 
-    BigDecimal sinAsignar = consultarSaldoSinAsignar(usuarioId);
-
-    if (sinAsignar.compareTo(importe) < 0) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT, "No hay suficiente dinero sin asignar");
+  private MovimientoPresupuesto guardarAsignacion(
+      Usuario usuario, Sobre sobre, BigDecimal importe, String concepto,
+      Movimiento movimientoEconomico, LocalDate fecha, BigDecimal disponible) {
+    ValidadorSobreActivo.validar(sobre, usuario.getId());
+    if (disponible.compareTo(importe) < 0) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay suficiente dinero sin asignar");
     }
 
     Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
-
-    MovimientoPresupuesto movimiento =
-        crearMovimiento(
-            usuario,
-            sobre,
-            operacionId,
-            importe,
-            concepto,
-            TipoMovimientoPresupuesto.ASIGNACION,
-            movimientoEconomico,
-            fecha);
-
-    return convertirAResponse(movimientoPresupuestoRepository.save(movimiento));
+    return movimientoPresupuestoRepository.save(crearMovimiento(usuario, sobre, operacionId,
+        importe, concepto, TipoMovimientoPresupuesto.ASIGNACION, movimientoEconomico, fecha));
   }
 
   private List<MovimientoPresupuestoResponse> retirar(
-      Long usuarioId,
-      Long sobreId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fechaDelegada) {
-
+      Long usuarioId, Long sobreId, BigDecimal importe, String concepto, LocalDate fechaDelegada) {
     Usuario usuario = bloquearUsuario(usuarioId);
     LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
     Sobre sobre = obtenerSobre(sobreId, usuarioId);
     ValidadorSobreActivo.validar(sobre, usuarioId);
+    return List.of(convertirAResponse(guardarRetirada(usuario, sobre, importe, concepto, null, fecha,
+        consultarSaldoSobre(usuarioId, sobreId))));
+  }
 
-    BigDecimal saldoSobre = consultarSaldoSobre(usuarioId, sobre.getId());
-
+  private MovimientoPresupuesto guardarRetirada(
+      Usuario usuario, Sobre sobre, BigDecimal importe, String concepto,
+      Movimiento movimientoEconomico, LocalDate fecha, BigDecimal saldoSobre) {
+    ValidadorSobreActivo.validar(sobre, usuario.getId());
     if (saldoSobre.compareTo(importe) < 0) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
+      throw new ResponseStatusException(HttpStatus.CONFLICT,
           "El sobre no tiene suficiente saldo para retirar esa cantidad");
     }
 
     Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
-
-    MovimientoPresupuesto movimiento =
-        crearMovimiento(
-            usuario,
-            sobre,
-            operacionId,
-            importe.negate(),
-            concepto,
-            TipoMovimientoPresupuesto.RETIRADA,
-            movimientoEconomico,
-            fecha);
-
-    MovimientoPresupuesto guardado = movimientoPresupuestoRepository.save(movimiento);
-
-    return List.of(convertirAResponse(guardado));
+    return movimientoPresupuestoRepository.save(crearMovimiento(usuario, sobre, operacionId, importe.negate(),
+        concepto, TipoMovimientoPresupuesto.RETIRADA, movimientoEconomico, fecha));
   }
 
   private List<MovimientoPresupuestoResponse> transferir(
-      Long usuarioId,
-      Long sobreOrigenId,
-      Long sobreDestinoId,
-      BigDecimal importe,
-      String concepto,
-      Movimiento movimientoEconomico,
-      LocalDate fechaDelegada) {
-
-    if (sobreOrigenId.equals(sobreDestinoId)) {
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST,
-          "El sobre de origen y el de destino deben ser diferentes");
-    }
-
+      Long usuarioId, Long sobreOrigenId, Long sobreDestinoId, BigDecimal importe,
+      String concepto, LocalDate fechaDelegada) {
+    validarSobresDistintos(sobreOrigenId, sobreDestinoId);
     Usuario usuario = bloquearUsuario(usuarioId);
     LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
-
     Sobre origen = obtenerSobre(sobreOrigenId, usuarioId);
     Sobre destino = obtenerSobre(sobreDestinoId, usuarioId);
+    validarTransferencia(origen, destino, usuarioId);
+    return guardarTransferencia(usuario, origen, destino, importe, concepto, null, fecha,
+        consultarSaldoSobre(usuarioId, sobreOrigenId)).stream().map(this::convertirAResponse).toList();
+  }
 
-    // Las transferencias solo se permiten entre sobres activos.
-    if (!origen.isActivo() || !destino.isActivo()) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
-          "Solo se pueden realizar transferencias entre sobres activos");
-    }
-
-    BigDecimal saldoOrigen = consultarSaldoSobre(usuarioId, origen.getId());
-
+  private List<MovimientoPresupuesto> guardarTransferencia(
+      Usuario usuario, Sobre origen, Sobre destino, BigDecimal importe,
+      String concepto, Movimiento movimientoEconomico, LocalDate fecha, BigDecimal saldoOrigen) {
+    validarTransferencia(origen, destino, usuario.getId());
     if (saldoOrigen.compareTo(importe) < 0) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
-          "El sobre de origen no tiene suficiente saldo");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "El sobre de origen no tiene suficiente saldo");
     }
 
     Long operacionId = movimientoPresupuestoRepository.siguienteOperacionId();
+    var salida = crearMovimiento(usuario, origen, operacionId, importe.negate(), concepto,
+        TipoMovimientoPresupuesto.TRANSFERENCIA, movimientoEconomico, fecha);
+    var entrada = crearMovimiento(usuario, destino, operacionId, importe, concepto,
+        TipoMovimientoPresupuesto.TRANSFERENCIA, movimientoEconomico, fecha);
+    return movimientoPresupuestoRepository.saveAll(List.of(salida, entrada));
+  }
 
-    MovimientoPresupuesto salida =
-        crearMovimiento(
-            usuario,
-            origen,
-            operacionId,
-            importe.negate(),
-            concepto,
-            TipoMovimientoPresupuesto.TRANSFERENCIA,
-            movimientoEconomico,
-            fecha);
+  private void validarSobresDistintos(Long origenId, Long destinoId) {
+    if (origenId.equals(destinoId)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El sobre de origen y el de destino deben ser diferentes");
+    }
+  }
 
-    MovimientoPresupuesto entrada =
-        crearMovimiento(
-            usuario,
-            destino,
-            operacionId,
-            importe,
-            concepto,
-            TipoMovimientoPresupuesto.TRANSFERENCIA,
-            movimientoEconomico,
-            fecha);
-
-    List<MovimientoPresupuesto> guardados =
-        movimientoPresupuestoRepository.saveAll(List.of(salida, entrada));
-
-    return guardados.stream()
-        .map(this::convertirAResponse)
-        .toList();
+  private void validarTransferencia(Sobre origen, Sobre destino, Long usuarioId) {
+    validarSobresDistintos(origen.getId(), destino.getId());
+    String mensaje = "Solo se pueden realizar transferencias entre sobres activos";
+    ValidadorSobreActivo.validar(origen, usuarioId, mensaje);
+    ValidadorSobreActivo.validar(destino, usuarioId, mensaje);
   }
 
   private void validarMovimientoEconomico(
@@ -521,52 +460,37 @@ public class MovimientoPresupuestoService {
   @Transactional(readOnly = true)
   public BigDecimal consultarSaldoSobre(Long usuarioId, Long sobreId) {
 
-    obtenerSobre(sobreId, usuarioId);
-
-    BigDecimal saldoPresupuestado =
-        movimientoPresupuestoRepository.calcularMovimientosPresupuestoSobre(
-            usuarioId, sobreId);
-
-    BigDecimal saldoRealDelSobre =
-        movimientoRepository.calcularSaldoRealSobre(
-            usuarioId,
-            sobreId,
-            TipoMovimiento.INGRESO,
-            TipoMovimiento.GASTO);
-
-    return saldoPresupuestado.add(saldoRealDelSobre);
+    return movimientoPresupuestoRepository.buscarSaldoSobre(usuarioId, sobreId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sobre no encontrado"));
   }
 
   @Transactional(readOnly = true)
   public BigDecimal consultarSaldoSinAsignar(Long usuarioId) {
-    return consultarSaldos(usuarioId).sinAsignar();
+    return movimientoPresupuestoRepository.buscarSaldoSinAsignar(usuarioId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
   }
 
   @Transactional(readOnly = true)
   public SaldosPresupuesto consultarSaldos(Long usuarioId) {
-
-    obtenerUsuario(usuarioId);
-
-    BigDecimal saldoReal =
-        movimientoRepository.calcularSaldoReal(
-            usuarioId,
-            TipoMovimiento.INGRESO,
-            TipoMovimiento.GASTO);
-
-    Map<Long, BigDecimal> saldosSobres = new LinkedHashMap<>();
-    BigDecimal totalSaldosSobres = BigDecimal.ZERO;
-    for (Sobre sobre : sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId)) {
-      BigDecimal saldoSobre = consultarSaldoSobre(usuarioId, sobre.getId());
-      saldosSobres.put(sobre.getId(), saldoSobre);
-      totalSaldosSobres = totalSaldosSobres.add(saldoSobre);
+    var filas = movimientoPresupuestoRepository.buscarSaldos(usuarioId);
+    if (filas.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
     }
 
-    return new SaldosPresupuesto(saldoReal.subtract(totalSaldosSobres), Map.copyOf(saldosSobres));
+    Map<Long, BigDecimal> saldosSobres = new LinkedHashMap<>();
+    BigDecimal sinAsignar = filas.getFirst().getSaldoTotal();
+    for (var fila : filas) {
+      if (fila.getSobreId() != null) {
+        saldosSobres.put(fila.getSobreId(), fila.getSaldo());
+        sinAsignar = sinAsignar.subtract(fila.getSaldo());
+      }
+    }
+    return new SaldosPresupuesto(sinAsignar, Map.copyOf(saldosSobres));
   }
 
   public record SaldosPresupuesto(BigDecimal sinAsignar, Map<Long, BigDecimal> saldosSobres) {}
 
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Page<MovimientoHistorialResponse> consultarHistorialSobre(
       Long usuarioId, Long sobreId, int numeroPagina) {
 
@@ -595,23 +519,6 @@ public class MovimientoPresupuestoService {
                 movimiento.getImporte(),
                 movimiento.getFecha()));
   }
-
-  @Transactional(readOnly = true)
-  public BigDecimal consultarSalidasPresupuestoSobrePeriodo(
-      Long usuarioId,
-      Long sobreId,
-      LocalDate desde,
-      LocalDate hasta) {
-
-    obtenerSobre(sobreId, usuarioId);
-
-    return movimientoPresupuestoRepository.calcularSalidasPresupuestoSobrePeriodo(
-        usuarioId, sobreId, desde, hasta);
-  }
-
-  // =========================================================
-  // MÉTODOS AUXILIARES
-  // =========================================================
 
   private Usuario obtenerUsuario(Long usuarioId) {
 

@@ -4,7 +4,9 @@ package com.example.demo.presupuesto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -67,44 +69,34 @@ public class AsignacionMensualService {
 
         // El cálculo también debe ver los apuntes y sobres guardados por el llamador.
         movimientoPresupuestoRepository.flush();
-        List<Sobre> sobres = sobreRepository
-                .findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(usuarioId);
-
-        for (Sobre sobre : sobres) {
-
-            if (sobre.getPresupuestoMensual().compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            prepararSeguimientoAutomatico(sobre, periodo);
-            BigDecimal destinado = movimientoPresupuestoRepository.calcularImporteDestinadoAlSobre(
-                    usuarioId, sobre.getId(), desde, hasta);
-            BigDecimal pendiente = sobre.getPresupuestoMensual().subtract(destinado).max(BigDecimal.ZERO);
-
-            if (pendiente.compareTo(BigDecimal.ZERO) <= 0) {
-                sobreRepository.save(sobre);
-                continue;
-            }
-
-            BigDecimal sinAsignar = movimientoPresupuestoService
-                    .consultarSaldoSinAsignar(usuarioId);
-
-            if (sinAsignar.compareTo(BigDecimal.ZERO) <= 0) {
-                sobreRepository.save(sobre);
-                continue;
-            }
-
-            BigDecimal importeAsignar = pendiente.min(sinAsignar);
-
-            movimientoPresupuestoService.asignarMensualmente(usuarioId, sobre.getId(), importeAsignar, fecha);
-
-            // Los campos existentes conservan el seguimiento de las asignaciones automáticas.
-            sobre.setImporteAsignadoPeriodo(
-                    sobre.getImporteAsignadoPeriodo().add(importeAsignar)
-            );
-
-            sobreRepository.save(sobre);
+        var sobres = sobreRepository.findAllByUsuario_IdAndActivoTrueOrderByPrioridadAscIdAsc(usuarioId).stream()
+                .filter(sobre -> sobre.getPresupuestoMensual().signum() > 0)
+                .toList();
+        if (sobres.isEmpty()) {
+            return;
         }
+
+        var destinados = movimientoPresupuestoRepository.buscarImportesDestinados(usuarioId, desde, hasta).stream()
+                .collect(Collectors.toMap(MovimientoPresupuestoRepository.ImporteDestinado::getSobreId,
+                        MovimientoPresupuestoRepository.ImporteDestinado::getImporte));
+        Map<Sobre, BigDecimal> pendientes = new LinkedHashMap<>();
+        for (Sobre sobre : sobres) {
+            prepararSeguimientoAutomatico(sobre, periodo);
+            BigDecimal destinado = destinados.getOrDefault(sobre.getId(), BigDecimal.ZERO);
+            BigDecimal pendiente = sobre.getPresupuestoMensual().subtract(destinado);
+            if (pendiente.signum() > 0) {
+                pendientes.put(sobre, pendiente);
+            }
+        }
+
+        var asignados = movimientoPresupuestoService.repartirAsignacionMensual(usuarioId, pendientes, fecha);
+        for (Sobre sobre : pendientes.keySet()) {
+            BigDecimal importe = asignados.get(sobre.getId());
+            if (importe != null) {
+                sobre.setImporteAsignadoPeriodo(sobre.getImporteAsignadoPeriodo().add(importe));
+            }
+        }
+        // Hibernate persiste el seguimiento de los sobres gestionados en esta transacción.
     }
 
     @Transactional
