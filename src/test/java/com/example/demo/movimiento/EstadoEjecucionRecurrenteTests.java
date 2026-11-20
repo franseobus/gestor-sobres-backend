@@ -37,6 +37,7 @@ import com.example.demo.ingreso.IngresoService;
 import com.example.demo.ingreso.dto.IngresoRequest;
 import com.example.demo.sobre.SobreService;
 import com.example.demo.sobre.dto.CrearSobreRequest;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.support.IsolatedPostgres;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
@@ -89,7 +90,7 @@ class EstadoEjecucionRecurrenteTests {
         },
         () -> intentoIngreso.intentarEjecutar(id, periodo),
         consultarFila,
-        () -> falloIngreso.registrarIntentoFallido(id, "Fallo tardío"),
+        () -> falloIngreso.registrarIntentoFallido(id),
         () -> intentoIngreso.intentarEjecutar(id, periodo.plusDays(1)));
 
     assertThat(consultarFila.get()).isEqualTo(ejecutada);
@@ -122,7 +123,7 @@ class EstadoEjecucionRecurrenteTests {
         },
         () -> intentoGasto.intentarEjecutar(id, periodo),
         consultarFila,
-        () -> falloGasto.registrarIntentoFallido(id, "Fallo tardío"),
+        () -> falloGasto.registrarIntentoFallido(id, MotivoFalloRecurrente.GASTO_TECNICO),
         () -> intentoGasto.intentarEjecutar(id, periodo.plusDays(1)));
 
     assertThat(consultarFila.get()).isEqualTo(ejecutada);

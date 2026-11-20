@@ -11,6 +11,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.usuario.UsuarioRepository;
 
 @Component
@@ -51,7 +52,7 @@ public class EjecucionRecurrentesOrquestador {
                     return;
                 }
             } catch (RuntimeException ex) {
-                logger.error("Ciclo de recurrencias interrumpido para el usuario {}", usuarioId, ex);
+                DiagnosticoFalloRecurrente.registrar(logger, "ciclo_usuario", usuarioId, ex);
             }
         }
     }

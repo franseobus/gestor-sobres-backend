@@ -6,6 +6,8 @@ import java.util.List;
 
 public class CoberturaInsuficienteException extends RuntimeException {
 
+    public static final String MENSAJE = "No hay saldo suficiente para realizar este gasto.";
+
     private final BigDecimal importeGasto;
     private final BigDecimal saldoSobre;
     private final BigDecimal saldoSinAsignar;
@@ -19,7 +21,7 @@ public class CoberturaInsuficienteException extends RuntimeException {
             BigDecimal importePendiente,
             List<SobreDisponibleCoberturaResponse> sobresDisponibles) {
 
-        super("No hay saldo suficiente para realizar este gasto.");
+        super(MENSAJE);
 
         this.importeGasto = importeGasto;
         this.saldoSobre = saldoSobre;

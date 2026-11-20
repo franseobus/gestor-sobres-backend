@@ -15,6 +15,7 @@ import com.example.demo.gasto.dto.GastoRequest;
 import com.example.demo.gasto.dto.GastoResponse;
 import com.example.demo.gasto.dto.GastoRecurrenteEjecucionIntentoResponse;
 import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
@@ -198,7 +199,9 @@ public class GastoService {
                             ejecucion.getImporte(),
                             intento.getFechaIntento(),
                             intento.getResultado(),
-                            intento.getError());
+                            intento.getResultado() == ResultadoGastoRecurrenteIntento.FALLIDO
+                                    ? MotivoFalloRecurrente.proyectarGastoFallido(intento.getError()).mensaje()
+                                    : null);
                 })
                 .toList();
     }

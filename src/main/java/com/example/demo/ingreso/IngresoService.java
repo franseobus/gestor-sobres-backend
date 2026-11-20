@@ -26,6 +26,7 @@ import com.example.demo.ingreso.dto.IngresoResponse;
 import com.example.demo.ingreso.dto.ReduccionPresupuestoRequest;
 import com.example.demo.presupuesto.AsignacionMensualService;
 import com.example.demo.presupuesto.ValidadorPresupuestoSobre;
+import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
@@ -108,8 +109,7 @@ public class IngresoService {
                 asignacionMensualService.procesarAsignacionesMensuales(usuarioId);
             } catch (RuntimeException ex) {
                 // El abono ya está confirmado. Las asignaciones pendientes pueden completarse más adelante.
-                logger.error("No se pudieron completar las asignaciones tras el abono inicial del ingreso {}.",
-                        alta.ingresoId(), ex);
+                DiagnosticoFalloRecurrente.registrar(logger, "asignaciones_tras_alta_ingreso", alta.ejecucionId(), ex);
             }
         }
 

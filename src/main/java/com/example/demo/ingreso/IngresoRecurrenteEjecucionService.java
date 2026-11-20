@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 import jakarta.persistence.EntityManager;
@@ -128,23 +129,15 @@ public class IngresoRecurrenteEjecucionService {
 
         } catch (Exception ex) {
 
-            logger.error(
-                    "Error al ejecutar la obligación inicial {} del ingreso recurrente",
-                    ejecucionId,
-                    ex);
+            DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_ingreso_inicial", ejecucionId, ex);
 
             try {
 
-                falloService.registrarIntentoFallido(
-                        ejecucionId,
-                        ex.getMessage());
+                falloService.registrarIntentoFallido(ejecucionId);
 
             } catch (Exception falloEx) {
 
-                logger.error(
-                        "No se pudo registrar el intento fallido de la obligación inicial {}",
-                        ejecucionId,
-                        falloEx);
+                DiagnosticoFalloRecurrente.registrar(logger, "registro_fallo_ingreso_inicial", ejecucionId, falloEx);
             }
 
             return false;
@@ -276,19 +269,16 @@ public class IngresoRecurrenteEjecucionService {
                     ejecucionesCorrectas++;
                 }
             } catch (RuntimeException ex) {
+                DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_ingreso", ejecucionId, ex);
                 // El intento ya terminó su transacción. El registro de fallo usa otra.
                 try {
-                    falloService.registrarIntentoFallido(ejecucionId, ex.getMessage());
+                    falloService.registrarIntentoFallido(ejecucionId);
                 } catch (RuntimeException falloEx) {
-                    logger.error(
-                            "No se pudo registrar el intento fallido de la obligación {}",
-                            ejecucionId,
-                            falloEx);
+                    DiagnosticoFalloRecurrente.registrar(logger, "registro_fallo_ingreso", ejecucionId, falloEx);
                 }
                 if (usuarioId != null) {
                     throw ex;
                 }
-                logger.error("Error al ejecutar la obligación de ingreso {}", ejecucionId, ex);
             }
         }
 

@@ -73,6 +73,7 @@ class AltaIngresoRecurrenteTests {
   private static final BigDecimal PRESUPUESTO = new BigDecimal("60.00");
   private static final String FALLO_GENERACION = "Fallo sintético antes de insertar la obligación inicial";
   private static final String FALLO_CONFIRMACION = "Fallo sintético antes de confirmar la obligación inicial";
+  private static final String ERROR_SEGURO = "No se pudo ejecutar el ingreso recurrente.";
   private static final String FALLO_ABONO = "Fallo sintético después de escribir el abono inicial";
 
   @Autowired private UsuarioService usuarios;
@@ -166,16 +167,16 @@ class AltaIngresoRecurrenteTests {
     comprobarConfiguracion(pendiente.configuraciones().getLast(), null);
     var obligacion = pendiente.obligaciones().getFirst();
     assertThat(pendiente.obligaciones()).containsExactly(obligacion);
-    comprobarObligacionPendiente(obligacion, alta.id(), 1, FALLO_ABONO);
+    comprobarObligacionPendiente(obligacion, alta.id(), 1, ERROR_SEGURO);
     assertThat(obligacion.get("fecha_ultimo_intento")).isNotNull();
     var intento = pendiente.intentos().getFirst();
     assertThat(pendiente.intentos()).containsExactly(intento);
-    assertThat(intento).containsEntry("resultado", "FALLIDO").containsEntry("error", FALLO_ABONO)
+    assertThat(intento).containsEntry("resultado", "FALLIDO").containsEntry("error", ERROR_SEGURO)
         .containsEntry("ejecucion_id", obligacion.get("id"));
     var aviso = pendiente.avisos().getFirst();
     assertThat(pendiente.avisos()).containsExactly(aviso);
     comprobarAviso(aviso, "INGRESO_RECURRENTE_FALLIDO", obligacion, intento,
-        "No se pudo ejecutar «" + NOMBRE + "». " + FALLO_ABONO);
+        "No se pudo ejecutar «" + NOMBRE + "». " + ERROR_SEGURO);
     assertThat(pendiente.movimientos()).isEqualTo(antes.movimientos());
     assertThat(pendiente.asignaciones()).isEqualTo(antes.asignaciones());
     assertThat(pendiente.saldos()).isEqualTo(antes.saldos());

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 import jakarta.persistence.EntityManager;
@@ -37,7 +38,7 @@ public class IngresoRecurrenteEjecucionFalloService {
     }
 
     @Transactional
-    public void registrarIntentoFallido(Long ejecucionId, String error) {
+    public void registrarIntentoFallido(Long ejecucionId) {
 
         Optional<Long> usuarioId = ejecucionRepository.buscarUsuarioId(ejecucionId);
         if (usuarioId.isEmpty()) {
@@ -61,17 +62,7 @@ public class IngresoRecurrenteEjecucionFalloService {
 
         LocalDateTime ahora = LocalDateTime.now();
 
-        String errorNormalizado;
-
-        if (error == null || error.isBlank()) {
-            errorNormalizado =
-                    "No se pudo ejecutar el ingreso recurrente.";
-        } else {
-            errorNormalizado =
-                    error.length() > 500
-                            ? error.substring(0, 500)
-                            : error;
-        }
+        var motivo = MotivoFalloRecurrente.INGRESO_TECNICO;
 
         Integer intentos = ejecucion.getNumeroIntentos();
 
@@ -80,7 +71,7 @@ public class IngresoRecurrenteEjecucionFalloService {
         );
 
         ejecucion.setFechaUltimoIntento(ahora);
-        ejecucion.setUltimoError(errorNormalizado);
+        ejecucion.setUltimoError(motivo.mensaje());
 
         ejecucionRepository.save(ejecucion);
 
@@ -92,31 +83,16 @@ public class IngresoRecurrenteEjecucionFalloService {
         intento.setResultado(
                 ResultadoIngresoRecurrenteIntento.FALLIDO
         );
-        intento.setError(errorNormalizado);
+        intento.setError(motivo.mensaje());
 
         intentoRepository.save(intento);
-
-        String nombreIngreso = ejecucion.getNombre();
-
-        if (nombreIngreso == null || nombreIngreso.isBlank()) {
-            nombreIngreso = "Ingreso recurrente";
-        }
-
-        String mensaje = "No se pudo ejecutar «"
-                + nombreIngreso
-                + "». "
-                + errorNormalizado;
-
-        if (mensaje.length() > 500) {
-            mensaje = mensaje.substring(0, 500);
-        }
 
         notificacionService.registrarNotificacionIngreso(
                 ejecucion,
                 intento,
                 TipoNotificacion.INGRESO_RECURRENTE_FALLIDO,
-                "Ingreso recurrente pendiente",
-                mensaje
+                motivo.tituloAviso(),
+                motivo.mensajeAviso(ejecucion.getNombre())
         );
     }
 }

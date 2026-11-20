@@ -73,6 +73,8 @@ class OrquestacionRecurrenteTests {
   private static final int LIMITE_SEGUNDOS = 12;
   private static final String MENSUAL = "Asignación mensual 2026-02";
   private static final String FALLO_GENERACION = "Fallo técnico sintético al generar el ingreso";
+  private static final String ERROR_INGRESO_SEGURO = "No se pudo ejecutar el ingreso recurrente.";
+  private static final String ERROR_GASTO_SEGURO = "No se pudo ejecutar el gasto recurrente.";
   private static final String FALLO_INGRESO = "Fallo técnico sintético después de escribir el abono";
   private static final String FALLO_ASIGNACION = "Fallo técnico sintético al guardar la segunda asignación";
   private static final String FALLO_GENERACION_GASTO = "Fallo técnico sintético al generar el tercer gasto";
@@ -154,7 +156,7 @@ class OrquestacionRecurrenteTests {
         () -> comprobarCicloCompleto(posterior, DIA_UNO),
         () -> comprobarFalloIngreso(estado),
         () -> assertThat(estado.obligaciones()).as("generación de gastos tras un fallo del ingreso")
-            .containsExactly(fallida("INGRESO", "Ingreso mensual", FALLO_INGRESO)),
+            .containsExactly(fallida("INGRESO", "Ingreso mensual", ERROR_INGRESO_SEGURO)),
         () -> assertThat(estado.movimientos()).isEqualTo(antes.movimientos()),
         () -> assertThat(estado.asignaciones()).isEqualTo(antes.asignaciones()),
         () -> assertThat(estado.saldos()).isEqualTo(antes.saldos()));
@@ -246,15 +248,15 @@ class OrquestacionRecurrenteTests {
 
     assertThat(terminacion.get()).isEqualTo(TransactionSynchronization.STATUS_ROLLED_BACK);
     var estado = leerEstado(afectado.usuario());
-    var intentoFallido = new Intento("GASTO", nombreFallido, "FALLIDO", FALLO_GASTO);
+    var intentoFallido = new Intento("GASTO", nombreFallido, "FALLIDO", ERROR_GASTO_SEGURO);
     var avisoFallido = new Aviso("GASTO_RECURRENTE_FALLIDO", "FALLIDO",
-        "No se pudo ejecutar «" + nombreFallido + "». " + FALLO_GASTO);
+        "No se pudo ejecutar «" + nombreFallido + "». " + ERROR_GASTO_SEGURO);
     assertAll(
         () -> assertThat(estado.movimientos()).containsExactly(ingresoMensual(DIA_UNO), gastoPrevio),
         () -> assertThat(estado.asignaciones()).containsExactly(mensual(afectado.sobre(), "60", DIA_UNO)),
         () -> assertThat(estado.obligaciones()).containsExactlyInAnyOrder(
             ejecutada("INGRESO", "Ingreso mensual", 1), ejecutada("GASTO", "Gasto mensual", 1),
-            fallida("GASTO", nombreFallido, FALLO_GASTO), pendiente("GASTO", nombrePosterior)),
+            fallida("GASTO", nombreFallido, ERROR_GASTO_SEGURO), pendiente("GASTO", nombrePosterior)),
         () -> assertThat(estado.intentos()).containsExactly(
             exito("INGRESO", "Ingreso mensual"), exito("GASTO", "Gasto mensual"), intentoFallido),
         () -> assertThat(estado.avisos()).containsExactly(avisoFallido),
@@ -340,7 +342,7 @@ class OrquestacionRecurrenteTests {
     assertThat(recuperado.movimientos()).containsExactly(ingresoMensual(DIA_UNO));
     assertThat(recuperado.asignaciones()).containsExactly(mensual(sobre, "60", DIA_DOS));
     assertThat(recuperado.obligaciones()).containsExactly(ejecutada("INGRESO", "Ingreso mensual", 2));
-    assertThat(recuperado.intentos()).containsExactly(new Intento("INGRESO", "Ingreso mensual", "FALLIDO", FALLO_INGRESO),
+    assertThat(recuperado.intentos()).containsExactly(new Intento("INGRESO", "Ingreso mensual", "FALLIDO", ERROR_INGRESO_SEGURO),
         exito("INGRESO", "Ingreso mensual"));
     assertThat(recuperado.avisos()).containsExactly(avisoIngresoFallido(), avisoIngresoRecuperado());
     comprobarSaldos(recuperado, "40", Map.of(sobre, monto("60")));
@@ -377,7 +379,7 @@ class OrquestacionRecurrenteTests {
       comprobarCicloCompleto(usuario, fecha);
     } else {
       comprobarCicloCompleto(usuario, fecha, 2, List.of(
-          new Intento("INGRESO", "Ingreso mensual", "FALLIDO", FALLO_INGRESO),
+          new Intento("INGRESO", "Ingreso mensual", "FALLIDO", ERROR_INGRESO_SEGURO),
           exito("INGRESO", "Ingreso mensual"), exito("GASTO", "Gasto mensual")),
           List.of(avisoIngresoFallido(), avisoIngresoRecuperado()));
     }
@@ -745,9 +747,9 @@ class OrquestacionRecurrenteTests {
 
   private void comprobarFalloIngreso(Estado estado) {
     assertThat(estado.obligaciones()).filteredOn(fila -> fila.tipo().equals("INGRESO"))
-        .containsExactly(fallida("INGRESO", "Ingreso mensual", FALLO_INGRESO));
+        .containsExactly(fallida("INGRESO", "Ingreso mensual", ERROR_INGRESO_SEGURO));
     assertThat(estado.intentos()).filteredOn(fila -> fila.tipo().equals("INGRESO"))
-        .containsExactly(new Intento("INGRESO", "Ingreso mensual", "FALLIDO", FALLO_INGRESO));
+        .containsExactly(new Intento("INGRESO", "Ingreso mensual", "FALLIDO", ERROR_INGRESO_SEGURO));
     assertThat(estado.avisos()).containsExactly(avisoIngresoFallido());
   }
 
@@ -845,7 +847,7 @@ class OrquestacionRecurrenteTests {
   }
 
   private static Aviso avisoIngresoFallido() {
-    return new Aviso("INGRESO_RECURRENTE_FALLIDO", "FALLIDO", "No se pudo ejecutar «Ingreso mensual». " + FALLO_INGRESO);
+    return new Aviso("INGRESO_RECURRENTE_FALLIDO", "FALLIDO", "No se pudo ejecutar «Ingreso mensual». " + ERROR_INGRESO_SEGURO);
   }
 
   private static Aviso avisoIngresoRecuperado() {

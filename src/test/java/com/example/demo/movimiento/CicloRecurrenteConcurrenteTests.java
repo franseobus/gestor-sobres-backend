@@ -82,6 +82,7 @@ class CicloRecurrenteConcurrenteTests {
         .param("creacion", periodo.minusDays(1)).param("gasto", gasto).update();
     Long obligacion = crearObligacionDePrueba(gasto, sobre, periodo);
     String error = "Fallo sintético al registrar el intento exitoso";
+    String errorSeguro = "No se pudo ejecutar el gasto recurrente.";
     var finalizacion = new CompletableFuture<Integer>();
 
     doAnswer(invocacion -> {
@@ -140,12 +141,12 @@ class CicloRecurrenteConcurrenteTests {
     assertThat(ejecucion.getNumeroIntentos()).isEqualTo(1);
     assertThat(ejecucion.getMovimiento()).isNull();
     assertThat(ejecucion.getFechaEjecucion()).isNull();
-    assertThat(ejecucion.getUltimoError()).isEqualTo(error);
+    assertThat(ejecucion.getUltimoError()).isEqualTo(errorSeguro);
 
     var intentos = repositorioIntentos.findAllByEjecucion_IdOrderByFechaIntentoAsc(obligacion);
     assertThat(intentos).singleElement().satisfies(intento -> {
       assertThat(intento.getResultado()).isEqualTo(ResultadoGastoRecurrenteIntento.FALLIDO);
-      assertThat(intento.getError()).isEqualTo(error);
+      assertThat(intento.getError()).isEqualTo(errorSeguro);
       assertThat(intento.getFechaIntento()).isEqualTo(ejecucion.getFechaUltimoIntento());
     });
     assertThat(jdbc.sql("""
@@ -153,7 +154,7 @@ class CicloRecurrenteConcurrenteTests {
         WHERE usuario_id = :usuario AND ejecucion_gasto_id = :obligacion
         """).param("usuario", usuario).param("obligacion", obligacion).query(Aviso.class).list())
         .containsExactly(new Aviso("GASTO_RECURRENTE_FALLIDO", intentos.getFirst().getId(),
-            "No se pudo ejecutar «Recurrente concurrente». " + error));
+            "No se pudo ejecutar «Recurrente concurrente». " + errorSeguro));
 
     var saldos = presupuesto.consultarSaldos(usuario);
     assertThat(saldos.sinAsignar()).isEqualByComparingTo("40");

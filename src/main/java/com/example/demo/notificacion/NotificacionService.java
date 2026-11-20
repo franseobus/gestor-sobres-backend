@@ -12,9 +12,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrenteEjecucionIntento;
+import com.example.demo.gasto.ResultadoGastoRecurrenteIntento;
 import com.example.demo.ingreso.IngresoRecurrenteEjecucion;
 import com.example.demo.ingreso.IngresoRecurrenteEjecucionIntento;
+import com.example.demo.ingreso.ResultadoIngresoRecurrenteIntento;
 import com.example.demo.notificacion.dto.NotificacionResponse;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 
 @Service
 public class NotificacionService {
@@ -103,7 +106,7 @@ public class NotificacionService {
         return notificacionRepository
                 .findAllByUsuario_IdOrderByFechaCreacionDesc(usuarioId)
                 .stream()
-                .map(this::convertirAResponse)
+                .map(notificacion -> convertirAResponse(notificacion, usuarioId))
                 .toList();
     }
 
@@ -130,39 +133,93 @@ public class NotificacionService {
         }
     }
 
-    private NotificacionResponse convertirAResponse(
-            Notificacion notificacion) {
-
-        if (notificacion.getEjecucionGasto() != null) {
-
-            return new NotificacionResponse(
-                    notificacion.getId(),
-                    notificacion.getEjecucionGasto().getId(),
-                    notificacion.getIntentoGasto() == null ? null : notificacion.getIntentoGasto().getId(),
-                    notificacion.getEjecucionGasto().getNombre(),
-                    "GASTO",
-                    notificacion.getTipo(),
-                    notificacion.getTitulo(),
-                    notificacion.getMensaje(),
-                    notificacion.isLeida(),
-                    notificacion.getFechaCreacion(),
-                    notificacion.getFechaLectura()
-            );
+    private NotificacionResponse convertirAResponse(Notificacion notificacion, Long usuarioId) {
+        TipoNotificacion tipo = notificacion.getTipo();
+        var referencias = switch (tipo) {
+            case GASTO_RECURRENTE_FALLIDO, GASTO_RECURRENTE_RECUPERADO ->
+                    acreditarGasto(notificacion, usuarioId);
+            case INGRESO_RECURRENTE_FALLIDO, INGRESO_RECURRENTE_RECUPERADO ->
+                    acreditarIngreso(notificacion, usuarioId);
+            case OBLIGACION_RECURRENTE_REVISION ->
+                    notificacion.getEjecucionGasto() != null
+                            ? acreditarGasto(notificacion, usuarioId)
+                            : acreditarIngreso(notificacion, usuarioId);
+        };
+        var motivo = switch (tipo) {
+            case GASTO_RECURRENTE_FALLIDO -> MotivoFalloRecurrente.proyectarGastoFallido(referencias.errorGasto());
+            case INGRESO_RECURRENTE_FALLIDO -> MotivoFalloRecurrente.INGRESO_TECNICO;
+            default -> null;
+        };
+        String titulo;
+        String mensaje;
+        if (motivo != null) {
+            titulo = motivo.tituloAviso();
+            mensaje = motivo.mensajeAviso(referencias.nombre());
+        } else if (referencias.coherentes()) {
+            titulo = notificacion.getTitulo();
+            mensaje = notificacion.getMensaje();
+        } else {
+            titulo = "Aviso recurrente";
+            mensaje = "No se pueden acreditar los datos de esta notificación.";
         }
-
         return new NotificacionResponse(
                 notificacion.getId(),
-                notificacion.getEjecucionIngreso().getId(),
-                notificacion.getIntentoIngreso() == null ? null : notificacion.getIntentoIngreso().getId(),
-                notificacion.getEjecucionIngreso().getNombre(),
-                "INGRESO",
-                notificacion.getTipo(),
-                notificacion.getTitulo(),
-                notificacion.getMensaje(),
+                referencias.ejecucionId(),
+                referencias.intentoId(),
+                referencias.nombre(),
+                referencias.tipoRecurrencia(),
+                tipo,
+                titulo,
+                mensaje,
                 notificacion.isLeida(),
                 notificacion.getFechaCreacion(),
                 notificacion.getFechaLectura()
         );
     }
-}
 
+    private ReferenciasAviso acreditarGasto(Notificacion aviso, Long usuarioId) {
+        var ejecucion = aviso.getEjecucionGasto();
+        boolean revision = aviso.getTipo() == TipoNotificacion.OBLIGACION_RECURRENTE_REVISION;
+        if (ejecucion == null || !usuarioId.equals(ejecucion.getGastoRecurrente().getUsuario().getId())) {
+            return new ReferenciasAviso(revision ? null : "GASTO", null, null, null, false, null);
+        }
+
+        var intento = aviso.getIntentoGasto();
+        if (revision) {
+            return new ReferenciasAviso("GASTO", ejecucion.getId(), null, ejecucion.getNombre(),
+                    intento == null, null);
+        }
+
+        boolean fallo = aviso.getTipo() == TipoNotificacion.GASTO_RECURRENTE_FALLIDO;
+        var resultadoEsperado = fallo ? ResultadoGastoRecurrenteIntento.FALLIDO
+                : ResultadoGastoRecurrenteIntento.EJECUTADO;
+        boolean valido = intento != null && ejecucion.getId().equals(intento.getEjecucion().getId())
+                && intento.getResultado() == resultadoEsperado;
+        return new ReferenciasAviso("GASTO", ejecucion.getId(), valido ? intento.getId() : null,
+                ejecucion.getNombre(), valido, valido && fallo ? intento.getError() : null);
+    }
+
+    private ReferenciasAviso acreditarIngreso(Notificacion aviso, Long usuarioId) {
+        var ejecucion = aviso.getEjecucionIngreso();
+        boolean revision = aviso.getTipo() == TipoNotificacion.OBLIGACION_RECURRENTE_REVISION;
+        if (ejecucion == null || !usuarioId.equals(ejecucion.getIngresoRecurrente().getUsuario().getId())) {
+            return new ReferenciasAviso(revision ? null : "INGRESO", null, null, null, false, null);
+        }
+
+        var intento = aviso.getIntentoIngreso();
+        if (revision) {
+            return new ReferenciasAviso("INGRESO", ejecucion.getId(), null, ejecucion.getNombre(),
+                    intento == null, null);
+        }
+
+        var resultadoEsperado = aviso.getTipo() == TipoNotificacion.INGRESO_RECURRENTE_FALLIDO
+                ? ResultadoIngresoRecurrenteIntento.FALLIDO : ResultadoIngresoRecurrenteIntento.EJECUTADO;
+        boolean valido = intento != null && ejecucion.getId().equals(intento.getEjecucion().getId())
+                && intento.getResultado() == resultadoEsperado;
+        return new ReferenciasAviso("INGRESO", ejecucion.getId(), valido ? intento.getId() : null,
+                ejecucion.getNombre(), valido, null);
+    }
+
+    private record ReferenciasAviso(String tipoRecurrencia, Long ejecucionId, Long intentoId,
+            String nombre, boolean coherentes, String errorGasto) {}
+}

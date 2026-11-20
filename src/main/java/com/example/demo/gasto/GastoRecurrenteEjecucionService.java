@@ -14,7 +14,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.example.demo.exception.CoberturaInsuficienteException;
+import com.example.demo.recurrente.DiagnosticoFalloRecurrente;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 @Service
@@ -161,14 +162,15 @@ public class GastoRecurrenteEjecucionService {
                     ejecucionesRealizadas++;
                 }
             } catch (RuntimeException ex) {
-                boolean sinFondos = ex instanceof CoberturaInsuficienteException;
+                var motivo = MotivoFalloRecurrente.clasificarGasto(ex);
+                boolean sinFondos = motivo == MotivoFalloRecurrente.SALDO_INSUFICIENTE;
+                if (!sinFondos) {
+                    DiagnosticoFalloRecurrente.registrar(logger, "ejecucion_gasto", ejecucionId, ex);
+                }
                 try {
-                    falloService.registrarIntentoFallido(ejecucionId, ex.getMessage());
+                    falloService.registrarIntentoFallido(ejecucionId, motivo);
                 } catch (RuntimeException errorRegistro) {
-                    logger.error(
-                            "No se pudo registrar el intento fallido de la obligación recurrente {}",
-                            ejecucionId,
-                            errorRegistro);
+                    DiagnosticoFalloRecurrente.registrar(logger, "registro_fallo_gasto", ejecucionId, errorRegistro);
                     if (usuarioId != null && sinFondos) {
                         throw errorRegistro;
                     }
@@ -180,7 +182,6 @@ public class GastoRecurrenteEjecucionService {
                 if (usuarioId != null) {
                     throw ex;
                 }
-                logger.error("Error al ejecutar la obligación de gasto {}", ejecucionId, ex);
             }
         }
 

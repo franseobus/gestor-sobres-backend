@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.notificacion.NotificacionService;
 import com.example.demo.notificacion.TipoNotificacion;
+import com.example.demo.recurrente.MotivoFalloRecurrente;
 import com.example.demo.usuario.BloqueoFinancieroUsuario;
 
 import jakarta.persistence.EntityManager;
@@ -38,7 +39,7 @@ public class GastoRecurrenteEjecucionFalloService {
     }
 
     @Transactional
-    public void registrarIntentoFallido(Long ejecucionId, String error) {
+    public void registrarIntentoFallido(Long ejecucionId, MotivoFalloRecurrente motivo) {
 
         Optional<Long> usuarioId = ejecucionRepository.buscarUsuarioId(ejecucionId);
         if (usuarioId.isEmpty()) {
@@ -62,25 +63,13 @@ public class GastoRecurrenteEjecucionFalloService {
 
         LocalDateTime ahora = LocalDateTime.now();
 
-        String errorNormalizado;
-
-        if (error == null || error.isBlank()) {
-            errorNormalizado =
-                    "No se pudo ejecutar el gasto recurrente.";
-        } else {
-            errorNormalizado =
-                    error.length() > 500
-                            ? error.substring(0, 500)
-                            : error;
-        }
-
         Integer intentos = ejecucion.getNumeroIntentos();
 
         ejecucion.setNumeroIntentos(
                 (intentos == null ? 0 : intentos) + 1);
 
         ejecucion.setFechaUltimoIntento(ahora);
-        ejecucion.setUltimoError(errorNormalizado);
+        ejecucion.setUltimoError(motivo.mensaje());
 
         ejecucionRepository.save(ejecucion);
 
@@ -91,31 +80,16 @@ public class GastoRecurrenteEjecucionFalloService {
         intento.setFechaIntento(ahora);
         intento.setResultado(
                 ResultadoGastoRecurrenteIntento.FALLIDO);
-        intento.setError(errorNormalizado);
+        intento.setError(motivo.mensaje());
 
         intentoRepository.save(intento);
-
-        String nombreGasto = ejecucion.getNombre();
-
-        if (nombreGasto == null || nombreGasto.isBlank()) {
-            nombreGasto = "Gasto recurrente";
-        }
-
-        String mensaje = "No se pudo ejecutar «"
-                + nombreGasto
-                + "». "
-                + errorNormalizado;
-
-        if (mensaje.length() > 500) {
-            mensaje = mensaje.substring(0, 500);
-        }
 
         notificacionService.registrarNotificacionGasto(
                 ejecucion,
                 intento,
                 TipoNotificacion.GASTO_RECURRENTE_FALLIDO,
-                "Gasto recurrente pendiente",
-                mensaje
+                motivo.tituloAviso(),
+                motivo.mensajeAviso(ejecucion.getNombre())
         );
     }
 }
