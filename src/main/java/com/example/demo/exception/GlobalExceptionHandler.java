@@ -81,7 +81,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Object> manejarFalloInesperado(Exception ex, WebRequest request) {
-    logger.error("Fallo inesperado al atender la petición: " + ex.getClass().getName());
+    logger.error("Fallo inesperado al atender la petición: " + ex.getClass().getName()
+        + ", sqlstate=" + DiagnosticoJdbc.obtenerSqlState(ex));
     return handleExceptionInternal(ex, null, HttpHeaders.EMPTY, HttpStatus.INTERNAL_SERVER_ERROR, request);
   }
 

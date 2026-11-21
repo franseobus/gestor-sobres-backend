@@ -3,6 +3,8 @@ package com.example.demo.usuario;
 
 
 import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,6 +19,10 @@ import com.example.demo.usuario.dto.UsuarioResponse;
 
 @Service
 public class UsuarioService {
+
+    private static final Logger logger = LoggerFactory.getLogger(UsuarioService.class);
+    private static final String RESTRICCION_EMAIL = "usuarios_email_key";
+    private static final String SQLSTATE_UNICIDAD = "23505";
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
@@ -54,6 +60,8 @@ public class UsuarioService {
         } catch (DataIntegrityViolationException ex) {
             if (!TransactionSynchronizationManager.isActualTransactionActive()
                     && esColisionDeEmail(ex)) {
+                logger.warn("Conflicto de unicidad al registrar usuario: sqlstate={}, restriccion={}",
+                        SQLSTATE_UNICIDAD, RESTRICCION_EMAIL);
                 throw ConflictoDeNegocioException.emailDuplicado();
             }
             throw ex;
@@ -71,8 +79,8 @@ public class UsuarioService {
         // El estado y el nombre deben proceder de la misma violación reconocida por Hibernate.
         for (Throwable causa = fallo; causa != null; causa = causa.getCause()) {
             if (causa instanceof ConstraintViolationException violacion) {
-                return "23505".equals(violacion.getSQLState())
-                        && "usuarios_email_key".equals(violacion.getConstraintName());
+                return SQLSTATE_UNICIDAD.equals(violacion.getSQLState())
+                        && RESTRICCION_EMAIL.equals(violacion.getConstraintName());
             }
         }
         return false;
