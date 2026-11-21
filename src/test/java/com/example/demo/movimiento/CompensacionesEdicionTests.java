@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
@@ -649,7 +650,6 @@ class CompensacionesEdicionTests {
         () -> comprobarVolumen("tercera cobertura mixta", segunda, tercera, gasto, "70.06"));
   }
 
-  @Test
   void rechazaUnaPartidaVinculadaDeOtroTitularSinModificarNingunaFila() {
     Long destino = crearSobre("Destino propio");
     crear(INGRESO, "100", null);
@@ -859,5 +859,26 @@ class CompensacionesEdicionTests {
     List<Partida> independientes() {
       return partidas.stream().filter(partida -> partida.movimientoId() == null).toList();
     }
+  }
+}
+
+@SpringBootTest(properties = "spring.flyway.target=17")
+@IsolatedPostgres
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+class CompensacionesEdicionV17Tests {
+
+  @Autowired private ApplicationContext contexto;
+  private CompensacionesEdicionTests escenario;
+
+  @BeforeEach
+  void prepararEscenarioHistorico() {
+    escenario = new CompensacionesEdicionTests();
+    contexto.getAutowireCapableBeanFactory().autowireBean(escenario);
+    escenario.prepararUsuarioSintetico();
+  }
+
+  @Test
+  void rechazaUnaPartidaVinculadaDeOtroTitularSinModificarNingunaFila() {
+    escenario.rechazaUnaPartidaVinculadaDeOtroTitularSinModificarNingunaFila();
   }
 }

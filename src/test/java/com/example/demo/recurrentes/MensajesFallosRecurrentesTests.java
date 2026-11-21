@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.MediaType;
@@ -77,7 +79,7 @@ class MensajesFallosRecurrentesTests {
   private static final String ERROR_INGRESO = "No se pudo ejecutar el ingreso recurrente.";
   private static final String TITULO_LEGADO = "M4_TITULO_TECNICO_SINTETICO";
   private static final String NOMBRE_AJENO = "M4_NOMBRE_SINTETICO_DEL_OTRO_TITULAR";
-  private static final String REVISION = "OBLIGACION_RECURRENTE_REVISION";
+  static final String REVISION = "OBLIGACION_RECURRENTE_REVISION";
 
   @Autowired private UsuarioService usuarios;
   @Autowired private JwtService jwt;
@@ -260,8 +262,6 @@ class MensajesFallosRecurrentesTests {
         () -> assertThat(respuesta.path("nombreRecurrencia").isNull()).isTrue());
   }
 
-  @ParameterizedTest
-  @EnumSource(Vinculo.class)
   void unAvisoDeFalloSoloExponeLasReferenciasAcreditadas(Vinculo vinculo) throws Exception {
     var titular = titularAutenticado();
     var otroTitular = vinculo == Vinculo.INTENTO_OTRA_EJECUCION ? titular : titularAutenticado();
@@ -304,8 +304,6 @@ class MensajesFallosRecurrentesTests {
         });
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"GASTO_RECURRENTE_RECUPERADO", REVISION})
   void laRecuperacionYLaRevisionTampocoExponenRelacionesAjenas(String tipoAviso) throws Exception {
     var titular = titularAutenticado();
     var otroTitular = titularAutenticado();
@@ -709,7 +707,7 @@ class MensajesFallosRecurrentesTests {
     }
   }
 
-  private enum Vinculo {
+  enum Vinculo {
     INTENTO_OTRA_EJECUCION, INTENTO_AJENO, EJECUCION_AJENA
   }
 
@@ -722,4 +720,31 @@ class MensajesFallosRecurrentesTests {
 
   private record Finanzas(List<Map<String, Object>> movimientos, List<Map<String, Object>> partidas,
       SaldosPresupuesto saldos) {}
+}
+
+@SpringBootTest(properties = "spring.flyway.target=17")
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@IsolatedPostgres
+class MensajesFallosRecurrentesV17Tests {
+
+  @Autowired private ApplicationContext contexto;
+  private MensajesFallosRecurrentesTests escenario;
+
+  @BeforeEach
+  void prepararEscenarioHistorico() {
+    escenario = new MensajesFallosRecurrentesTests();
+    contexto.getAutowireCapableBeanFactory().autowireBean(escenario);
+  }
+
+  @ParameterizedTest
+  @EnumSource(MensajesFallosRecurrentesTests.Vinculo.class)
+  void unAvisoDeFalloSoloExponeLasReferenciasAcreditadas(MensajesFallosRecurrentesTests.Vinculo vinculo) throws Exception {
+    escenario.unAvisoDeFalloSoloExponeLasReferenciasAcreditadas(vinculo);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GASTO_RECURRENTE_RECUPERADO", MensajesFallosRecurrentesTests.REVISION})
+  void laRecuperacionYLaRevisionTampocoExponenRelacionesAjenas(String tipoAviso) throws Exception {
+    escenario.laRecuperacionYLaRevisionTampocoExponenRelacionesAjenas(tipoAviso);
+  }
 }

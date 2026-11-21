@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
@@ -377,7 +378,7 @@ class UltimaEjecucionGastoTests {
   }
 
   @ParameterizedTest
-  @EnumSource(Contradiccion.class)
+  @EnumSource(value = Contradiccion.class, names = {"TITULAR", "TIPO"}, mode = EnumSource.Mode.EXCLUDE)
   void unMovimientoVinculadoConEvidenciaContradictoriaNoAportaFecha(Contradiccion contradiccion) throws Exception {
     var gasto = crearGasto(usuario, NOVIEMBRE);
     ejecutarConFondos(gasto, NOVIEMBRE, ANTERIOR);
@@ -834,7 +835,7 @@ class UltimaEjecucionGastoTests {
   }
 
   private record Titular(Long id, String email) {}
-  private enum Contradiccion { TITULAR, TIPO, CONFIGURACION, PERIODO, SOBRE, CONCEPTO, IMPORTE, FECHA_ECONOMICA }
+  enum Contradiccion { TITULAR, TIPO, CONFIGURACION, PERIODO, SOBRE, CONCEPTO, IMPORTE, FECHA_ECONOMICA }
   private record Gasto(Titular titular, Long id, Long sobre) {}
   private record Cargo(Long id, LocalDate fecha, BigDecimal importe) {}
   private record Intento(String resultado, OffsetDateTime fechaIntento) {}
@@ -843,4 +844,27 @@ class UltimaEjecucionGastoTests {
   private record Estado(List<Map<String, Object>> gastos, List<Map<String, Object>> obligaciones,
                         List<Map<String, Object>> intentos, List<Map<String, Object>> movimientos,
                         List<Map<String, Object>> presupuesto, List<Map<String, Object>> notificaciones) {}
+}
+
+@SpringBootTest(properties = "spring.flyway.target=17")
+@IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+class UltimaEjecucionGastoV17Tests {
+
+  @Autowired private ApplicationContext contexto;
+  private UltimaEjecucionGastoTests escenario;
+
+  @BeforeEach
+  void prepararEscenarioHistorico() {
+    escenario = new UltimaEjecucionGastoTests();
+    contexto.getAutowireCapableBeanFactory().autowireBean(escenario);
+    escenario.prepararTitularSintetico();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = UltimaEjecucionGastoTests.Contradiccion.class, names = {"TITULAR", "TIPO"})
+  void unMovimientoVinculadoConEvidenciaContradictoriaNoAportaFecha(UltimaEjecucionGastoTests.Contradiccion contradiccion) throws Exception {
+    escenario.unMovimientoVinculadoConEvidenciaContradictoriaNoAportaFecha(contradiccion);
+  }
 }

@@ -34,6 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -640,7 +641,7 @@ class RecuperacionHistoricaTests {
   }
 
   @ParameterizedTest
-  @EnumSource(Discrepancia.class)
+  @EnumSource(value = Discrepancia.class, names = {"TITULAR", "TIPO"}, mode = EnumSource.Mode.EXCLUDE)
   void conciliaSoloUnApunteAcreditado(Discrepancia discrepancia) {
     assertAll(
         () -> comprobarConciliacion(Tipo.INGRESO, discrepancia),
@@ -864,7 +865,7 @@ class RecuperacionHistoricaTests {
     return jdbc.sql("SELECT * FROM movimientos WHERE id = :id").param("id", id).query().singleRow();
   }
 
-  private enum Discrepancia {
+  enum Discrepancia {
     NINGUNA, TITULAR, TIPO, IMPORTE, CONCEPTO, SOBRE, FECHA
   }
 
@@ -1103,5 +1104,27 @@ class RecuperacionHistoricaTests {
     private List<Map<String, Object>> intentos(Tipo tipo) {
       return tipo == Tipo.INGRESO ? intentosIngreso : intentosGasto;
     }
+  }
+}
+
+@SpringBootTest(properties = "spring.flyway.target=17")
+@IsolatedPostgres
+@Import(RelojPruebas.Configuracion.class)
+class RecuperacionHistoricaV17Tests {
+
+  @Autowired private ApplicationContext contexto;
+  private RecuperacionHistoricaTests escenario;
+
+  @BeforeEach
+  void prepararEscenarioHistorico() {
+    escenario = new RecuperacionHistoricaTests();
+    contexto.getAutowireCapableBeanFactory().autowireBean(escenario);
+    escenario.prepararUsuario();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = RecuperacionHistoricaTests.Discrepancia.class, names = {"TITULAR", "TIPO"})
+  void conciliaSoloUnApunteAcreditado(RecuperacionHistoricaTests.Discrepancia discrepancia) {
+    escenario.conciliaSoloUnApunteAcreditado(discrepancia);
   }
 }

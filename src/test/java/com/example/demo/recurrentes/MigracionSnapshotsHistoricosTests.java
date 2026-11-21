@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import javax.sql.DataSource;
@@ -121,6 +122,29 @@ class MigracionSnapshotsHistoricosTests {
         SELECT ejecucion_ingreso_id FROM notificaciones WHERE tipo = 'OBLIGACION_RECURRENTE_REVISION'
         AND ejecucion_ingreso_id IS NOT NULL
         """).query(Long.class).list()).containsExactly(3L);
+
+    assertThat(flyway(datos, "17").migrate().migrationsExecuted).isEqualTo(2);
+    var historia = historiaSinTitularDerivado(sql);
+    assertThat(flyway(datos, "18").migrate().migrationsExecuted).isOne();
+    assertThat(historiaSinTitularDerivado(sql)).isEqualTo(historia);
+    assertThat(sql.queryForList("SELECT DISTINCT usuario_id FROM gastos_recurrentes_ejecuciones", Long.class))
+        .containsExactly(1L);
+    assertThat(sql.queryForList("SELECT DISTINCT usuario_id FROM ingresos_recurrentes_ejecuciones", Long.class))
+        .containsExactly(1L);
+    assertThat(sql.update("UPDATE gastos_recurrentes_ejecuciones SET numero_intentos = numero_intentos"))
+        .isEqualTo(5);
+    assertThat(sql.update("UPDATE ingresos_recurrentes_ejecuciones SET numero_intentos = numero_intentos"))
+        .isEqualTo(3);
+    assertThat(historiaSinTitularDerivado(sql)).isEqualTo(historia);
+  }
+
+  private static List<List<String>> historiaSinTitularDerivado(JdbcTemplate sql) {
+    return List.of("movimientos", "movimientos_presupuesto", "gastos_recurrentes_ejecuciones",
+        "ingresos_recurrentes_ejecuciones", "gastos_recurrentes_ejecuciones_intentos",
+        "ingresos_recurrentes_ejecuciones_intentos", "notificaciones").stream()
+        .map(tabla -> sql.queryForList("SELECT "
+            + (tabla.endsWith("_ejecuciones") ? "(to_jsonb(f) - 'usuario_id')" : "to_jsonb(f)")
+            + "::text FROM " + tabla + " f ORDER BY id", String.class)).toList();
   }
 
   @Test

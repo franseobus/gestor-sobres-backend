@@ -27,12 +27,14 @@ import java.util.concurrent.locks.LockSupport;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -164,7 +166,6 @@ class RendimientoConsultasTests {
     }
   }
 
-  @Test
   void saldosSinSobresConservanElTotalYExcluyenPartidasDeSobresAjenos() {
     try (var tiempo = reloj.fijar(INSTANTE)) {
       long u = usuario();
@@ -631,8 +632,6 @@ class RendimientoConsultasTests {
     assertThat(resultados).containsExactlyInAnyOrder(3, 0);
   }
 
-  @ParameterizedTest
-  @ValueSource(ints = {12, 120})
   void historialYNotificacionesConservanConsultasOrdenTitularidadYMensajes(int cantidad) {
     long u = usuario();
     long otro = usuario();
@@ -951,5 +950,31 @@ class RendimientoConsultasTests {
     } catch (Exception e) {
       throw new AssertionError(e);
     }
+  }
+}
+
+@SpringBootTest(properties = "spring.flyway.target=17")
+@IsolatedPostgres
+@Import({MedidorSql.Configuracion.class, RelojPruebas.Configuracion.class})
+class RendimientoConsultasV17Tests {
+
+  @Autowired private ApplicationContext contexto;
+  private RendimientoConsultasTests escenario;
+
+  @BeforeEach
+  void prepararEscenarioHistorico() {
+    escenario = new RendimientoConsultasTests();
+    contexto.getAutowireCapableBeanFactory().autowireBean(escenario);
+  }
+
+  @Test
+  void saldosSinSobresConservanElTotalYExcluyenPartidasDeSobresAjenos() {
+    escenario.saldosSinSobresConservanElTotalYExcluyenPartidasDeSobresAjenos();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {12, 120})
+  void historialYNotificacionesConservanConsultasOrdenTitularidadYMensajes(int cantidad) {
+    escenario.historialYNotificacionesConservanConsultasOrdenTitularidadYMensajes(cantidad);
   }
 }
