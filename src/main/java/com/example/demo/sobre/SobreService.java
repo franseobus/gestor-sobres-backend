@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.demo.exception.ConflictoDeNegocioException;
 import com.example.demo.gasto.EstadoGastoRecurrenteEjecucion;
 import com.example.demo.gasto.GastoRecurrente;
 import com.example.demo.gasto.GastoRecurrenteEjecucion;
@@ -209,7 +210,7 @@ public class SobreService {
         Sobre sobre = buscarSobreDelUsuario(sobreId, usuarioId);
 
         if (!sobre.isActivo()) {
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "El sobre ya está desactivado");
         }
 
@@ -228,7 +229,7 @@ public class SobreService {
                 .consultarSaldoSobre(usuarioId, sobreId);
 
         if (saldoSobre.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "No se puede desactivar el sobre porque su saldo es negativo");
         }
 
@@ -321,7 +322,7 @@ public class SobreService {
 
         if (presupuestoTotal.compareTo(ingresosRecurrentesActivos) > 0) {
 
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "La suma de los presupuestos mensuales de los sobres activos ("
                             + presupuestoTotal
                             + " €) supera la suma de los ingresos recurrentes activos ("

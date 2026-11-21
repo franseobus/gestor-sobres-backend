@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 
 import org.springframework.stereotype.Component;
 
+import com.example.demo.exception.ConflictoDeNegocioException;
 import com.example.demo.gasto.GastoRecurrente;
 import com.example.demo.gasto.GastoRepository;
 import com.example.demo.sobre.Sobre;
@@ -32,7 +33,7 @@ public class ValidadorPresupuestoSobre {
             Long usuarioId, Sobre sobre, Long gastoIdExcluir, BigDecimal importeNuevo) {
 
         if (!sobre.isActivo()) {
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "No se pueden asociar gastos periódicos a un sobre desactivado");
         }
 
@@ -56,7 +57,7 @@ public class ValidadorPresupuestoSobre {
             BigDecimal presupuestoMensual, BigDecimal totalGastos, Supplier<String> mensaje) {
 
         if (totalGastos.compareTo(presupuestoMensual) > 0) {
-            throw new IllegalArgumentException(mensaje.get());
+            throw new ConflictoDeNegocioException(mensaje.get());
         }
     }
 }

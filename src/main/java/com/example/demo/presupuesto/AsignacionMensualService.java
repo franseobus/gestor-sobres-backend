@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.demo.exception.ConflictoDeNegocioException;
 import com.example.demo.recurrente.CorteRecurrente;
 import com.example.demo.sobre.Sobre;
 import com.example.demo.sobre.SobreRepository;
@@ -114,7 +115,7 @@ public class AsignacionMensualService {
         bloqueoFinanciero.bloquear(usuarioId);
         LocalDate fecha = fechaDelegada == null ? tiempo.hoy() : fechaDelegada;
         Sobre sobre = sobreRepository.findByIdAndUsuario_Id(sobreId, usuarioId)
-                .orElseThrow(() -> new IllegalArgumentException("Sobre no encontrado"));
+                .orElseThrow(() -> new ConflictoDeNegocioException("Sobre no encontrado"));
 
         prepararSeguimientoAutomatico(sobre, YearMonth.from(fecha).toString());
 

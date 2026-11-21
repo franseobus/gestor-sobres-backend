@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.demo.exception.ConflictoDeNegocioException;
 import com.example.demo.exception.CoberturaInsuficienteException;
 import com.example.demo.exception.SobreDisponibleCoberturaResponse;
 import com.example.demo.gasto.EstadoGastoRecurrenteEjecucion;
@@ -225,7 +226,7 @@ public class MovimientoService {
 
         } else if (coberturas != null && !coberturas.isEmpty()) {
 
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "No se necesitan coberturas adicionales para realizar este gasto.");
         }
 
@@ -257,24 +258,24 @@ public class MovimientoService {
             BigDecimal importe = cobertura.importe();
 
             if (sobreOrigenId == null || importe == null) {
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "Los datos de la cobertura son obligatorios.");
             }
 
             if (importe.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "El importe de cada cobertura debe ser mayor que cero.");
             }
 
             if (importesPorOrigen.putIfAbsent(sobreOrigenId, importe) != null) {
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "No se puede utilizar el mismo sobre más de una vez.");
             }
 
             if (sobreDestino != null
                     && sobreDestino.getId().equals(sobreOrigenId)) {
 
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "El sobre de destino no puede utilizarse como origen de la cobertura.");
             }
 
@@ -284,14 +285,14 @@ public class MovimientoService {
             }
 
             if (!origen.isActivo()) {
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "No se puede utilizar un sobre desactivado como cobertura.");
             }
 
             BigDecimal saldoDisponible = saldosSobres.get(sobreOrigenId);
 
             if (saldoDisponible.compareTo(importe) < 0) {
-                throw new IllegalArgumentException(
+                throw new ConflictoDeNegocioException(
                         "El sobre " + sobreOrigenId
                                 + " no tiene saldo suficiente para aportar "
                                 + importe + " euros.");
@@ -303,7 +304,7 @@ public class MovimientoService {
 
         if (importeTotalCoberturas.compareTo(importePendiente) != 0) {
 
-            throw new IllegalArgumentException(
+            throw new ConflictoDeNegocioException(
                     "La suma de las coberturas debe ser exactamente "
                             + importePendiente + " euros.");
         }

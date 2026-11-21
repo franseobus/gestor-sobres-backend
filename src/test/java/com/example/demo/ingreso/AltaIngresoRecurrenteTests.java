@@ -2,13 +2,13 @@ package com.example.demo.ingreso;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
@@ -54,7 +54,6 @@ import com.example.demo.support.RelojPruebas;
 import com.example.demo.usuario.UsuarioService;
 import com.example.demo.usuario.dto.RegistroUsuarioRequest;
 
-import jakarta.servlet.ServletException;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout = '30s'")
@@ -100,7 +99,7 @@ class AltaIngresoRecurrenteTests {
   }
 
   @Test
-  void unFalloAlGenerarLaObligacionInicialDebeRevertirLaConfiguracion() {
+  void unFalloAlGenerarLaObligacionInicialDebeRevertirLaConfiguracion() throws Exception {
     var antes = leerEstado();
     var terminacion = new AtomicInteger(-1);
     doAnswer(invocacion -> {
@@ -114,7 +113,7 @@ class AltaIngresoRecurrenteTests {
   }
 
   @Test
-  void unFalloAntesDelCommitDebeRevertirLaObligacionInsertadaYSuConfiguracion() {
+  void unFalloAntesDelCommitDebeRevertirLaObligacionInsertadaYSuConfiguracion() throws Exception {
     var antes = leerEstado();
     var terminacion = new AtomicInteger(-1);
     doAnswer(invocacion -> {
@@ -322,11 +321,17 @@ class AltaIngresoRecurrenteTests {
     }
   }
 
-  private void comprobarRollbackDelAlta(Estado antes, AtomicInteger terminacion, String mensaje) {
-    // MockMvc propaga excepciones sin manejador sin pasar por el despacho de error del contenedor.
-    assertThatThrownBy(() -> enFecha(ALTA, this::enviarPeticionAlta))
-        .isInstanceOf(ServletException.class)
-        .hasRootCauseMessage(mensaje);
+  private void comprobarRollbackDelAlta(Estado antes, AtomicInteger terminacion, String mensaje) throws Exception {
+    var resultado = enFecha(ALTA, this::enviarPeticionAlta)
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.status").value(500))
+        .andExpect(jsonPath("$.codigo").value("ERROR_INTERNO"))
+        .andExpect(jsonPath("$.mensaje").value("Se ha producido un error interno."))
+        .andReturn();
+    assertThat(resultado.getResolvedException()).isInstanceOf(IllegalStateException.class).hasMessage(mensaje);
+    assertThat(resultado.getResponse().getContentAsString()).doesNotContainIgnoringCase(
+        mensaje, "IllegalStateException", "SQLException", "SQLSTATE", "insert into", "select ",
+        "ingresos_recurrentes", "usuarios_email_key", "constraint", "\"trace\"", "\"stackTrace\"");
     assertThat(terminacion.get()).isEqualTo(TransactionSynchronization.STATUS_ROLLED_BACK);
     assertThat(leerEstado()).as("estado persistido tras rechazar el alta").isEqualTo(antes);
   }

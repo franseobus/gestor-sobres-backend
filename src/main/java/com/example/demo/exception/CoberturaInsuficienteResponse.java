@@ -11,5 +11,7 @@ public record CoberturaInsuficienteResponse(
     BigDecimal saldoSobre,
     BigDecimal saldoSinAsignar,
     BigDecimal importePendiente,
-    List<SobreDisponibleCoberturaResponse> sobresDisponibles
+    List<SobreDisponibleCoberturaResponse> sobresDisponibles,
+    int status,
+    String codigo
 ) {}
