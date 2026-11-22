@@ -19,6 +19,8 @@ public interface IngresoRepository extends JpaRepository<IngresoRecurrente, Long
 
     Optional<IngresoRecurrente> findByIdAndUsuario_Id(Long id, Long usuarioId);
 
+    boolean existsByUsuario_IdAndActivoTrue(Long usuarioId);
+
     @Query("""
         SELECT i
         FROM IngresoRecurrente i

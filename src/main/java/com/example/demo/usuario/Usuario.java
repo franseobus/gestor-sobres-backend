@@ -31,6 +31,9 @@ public class Usuario {
     @Column(name = "fecha_creacion", nullable = false)
     private LocalDateTime fechaCreacion;
 
+    @Column(name = "configuracion_inicial_completada", nullable = false)
+    private boolean configuracionInicialCompletada = false;
+
     public Long getId() {
         return id;
     }
@@ -69,6 +72,16 @@ public class Usuario {
 
     public void setFechaCreacion(LocalDateTime fechaCreacion) {
         this.fechaCreacion = fechaCreacion;
+    }
+
+    public boolean isConfiguracionInicialCompletada() {
+        return configuracionInicialCompletada;
+    }
+
+    public void setConfiguracionInicialCompletada(
+            boolean configuracionInicialCompletada) {
+        this.configuracionInicialCompletada =
+                configuracionInicialCompletada;
     }
 
     @Override

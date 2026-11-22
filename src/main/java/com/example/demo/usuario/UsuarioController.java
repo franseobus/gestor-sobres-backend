@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,7 +27,10 @@ public class UsuarioController {
     private final UsuarioService usuarioService;
     private final JwtService jwtService;
 
-    public UsuarioController(UsuarioService usuarioService, JwtService jwtService) {
+    public UsuarioController(
+            UsuarioService usuarioService,
+            JwtService jwtService) {
+
         this.usuarioService = usuarioService;
         this.jwtService = jwtService;
     }
@@ -45,10 +49,12 @@ public class UsuarioController {
             @Valid @RequestBody LoginRequest request) {
 
         Usuario usuario = usuarioService.autenticar(
-                request.email(), request.contrasena());
+                request.email(),
+                request.contrasena());
 
         String token = jwtService.generarToken(
-                usuario.getId(), usuario.getEmail());
+                usuario.getId(),
+                usuario.getEmail());
 
         LoginResponse respuesta = new LoginResponse(token, "Bearer");
 
@@ -67,5 +73,16 @@ public class UsuarioController {
         return ResponseEntity.ok(respuesta);
     }
 
-}
+    @PatchMapping("/me/configuracion-inicial")
+    public ResponseEntity<UsuarioResponse> completarConfiguracionInicial(
+            @AuthenticationPrincipal Jwt jwt) {
 
+        Number usuarioIdClaim = jwt.getClaim("usuarioId");
+        Long usuarioId = usuarioIdClaim.longValue();
+
+        UsuarioResponse respuesta =
+                usuarioService.completarConfiguracionInicial(usuarioId);
+
+        return ResponseEntity.ok(respuesta);
+    }
+}
