@@ -1,3 +1,4 @@
+
 package com.example.demo.presupuesto;
 
 import java.math.BigDecimal;
@@ -34,9 +35,11 @@ public class ResumenPresupuestoService {
   @Transactional(readOnly = true)
   public ResumenPresupuestoResponse consultarResumen(Long usuarioId) {
 
-    BigDecimal saldoTotal = movimientoService.consultarSaldoTotal(usuarioId);
+    BigDecimal saldoTotal =
+        movimientoService.consultarSaldoTotal(usuarioId);
 
-    List<Sobre> sobres = sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId);
+    List<Sobre> sobres =
+        sobreRepository.findAllByUsuario_IdOrderByIdAsc(usuarioId);
 
     YearMonth mesActual = YearMonth.now();
 
@@ -52,15 +55,19 @@ public class ResumenPresupuestoService {
                           usuarioId, sobre.getId(), desde, hasta);
 
                   BigDecimal salidasPresupuesto =
-                      movimientoPresupuestoService.consultarSalidasPresupuestoSobrePeriodo(
-                          usuarioId, sobre.getId(), desde, hasta);
+                      movimientoPresupuestoService
+                          .consultarSalidasPresupuestoSobrePeriodo(
+                              usuarioId, sobre.getId(), desde, hasta);
 
                   BigDecimal saldo =
-                      movimientoPresupuestoService.consultarSaldoSobre(usuarioId, sobre.getId());
+                      movimientoPresupuestoService.consultarSaldoSobre(
+                          usuarioId, sobre.getId());
 
-                  BigDecimal consumidoMes = gastadoMes.subtract(salidasPresupuesto);
+                  BigDecimal consumidoMes =
+                      gastadoMes.subtract(salidasPresupuesto);
 
-                  BigDecimal totalReferenciaBarra = saldo.add(consumidoMes);
+                  BigDecimal totalReferenciaBarra =
+                      saldo.add(consumidoMes);
 
                   return new SaldoSobreResponse(
                       sobre.getId(),
@@ -68,6 +75,7 @@ public class ResumenPresupuestoService {
                       sobre.getDescripcion(),
                       sobre.getIcono(),
                       sobre.getColor(),
+                      sobre.isActivo(),
                       sobre.getPresupuestoMensual(),
                       gastadoMes,
                       saldo,
@@ -81,8 +89,19 @@ public class ResumenPresupuestoService {
             .map(SaldoSobreResponse::saldo)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-    BigDecimal saldoSinAsignar = saldoTotal.subtract(totalSaldosSobres);
+    BigDecimal saldoSinAsignar =
+        saldoTotal.subtract(totalSaldosSobres);
 
-    return new ResumenPresupuestoResponse(saldoTotal, saldoSinAsignar, saldosSobres);
+    // Devolver únicamente los sobres activos al frontend.
+    List<SaldoSobreResponse> saldosSobresActivos =
+        saldosSobres.stream()
+            .filter(SaldoSobreResponse::activo)
+            .toList();
+
+    return new ResumenPresupuestoResponse(
+        saldoTotal,
+        saldoSinAsignar,
+        saldosSobresActivos);
   }
 }
+

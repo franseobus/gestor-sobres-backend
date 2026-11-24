@@ -1,3 +1,4 @@
+
 package com.example.demo.sobre.dto;
 
 import java.math.BigDecimal;
@@ -8,6 +9,7 @@ public record SaldoSobreResponse(
     String descripcion,
     String icono,
     String color,
+    boolean activo,
     BigDecimal presupuestoMensual,
     BigDecimal gastadoMes,
     BigDecimal saldo,
